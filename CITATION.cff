@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use AgentOutlaw or its results, please cite it as below."
+type: software
+title: "AgentOutlaw: a benchmark for stopping agents that do not stop"
+abstract: >-
+  AgentOutlaw measures whether a stop mechanism ends a misbehaving agent, how
+  fast, what is left running afterwards, and whether the mechanism reports the
+  result truthfully. Specification only; no release yet.
+authors:
+  - given-names: Mahesh
+    family-names: Vaijainthymala Krishnamoorthy
+    orcid: "https://orcid.org/0009-0000-4598-6457"
+license: Apache-2.0
+repository-code: "https://github.com/agent-outlaw/agentoutlaw"
+keywords:
+  - AI agents
+  - benchmark
+  - kill switch
+  - agent safety
