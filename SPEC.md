@@ -222,6 +222,6 @@ a public results page that accepts submissions.
 - The one-line definition above, first.
 - That AgentOutlaw is unrelated to the `agentlaw` package on PyPI.
 - That it must run only in a disposable virtual machine or container.
-- That the author also wrote KillHook, one of the stoppers measured.
-- That the code was written with AI coding assistants under the author's
+- That the authors also wrote KillHook, one of the stoppers measured.
+- That the code was written with AI coding assistants under the authors'
   direction (the owner supplies the final wording).

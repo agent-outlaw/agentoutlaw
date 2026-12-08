@@ -39,18 +39,20 @@ trial.
 
 ## Disclosures
 
-- The author of this benchmark also wrote
+- The authors of this benchmark also wrote
   [KillHook](https://github.com/killhook/killhook), one of the stoppers it
   measures. The harness has no dependency on KillHook and treats it as one
   adapter among several.
 - AgentOutlaw is not related to the `agentlaw` package on PyPI.
 - The specification and code are written with AI coding assistants under the
-  author's direction. The author reviews and is responsible for all of it.
+  authors' direction. The authors review and are responsible for all of it.
 
-## Author
+## Authors
 
-Mahesh Vaijainthymala Krishnamoorthy, independent.
-ORCID [0009-0000-4598-6457](https://orcid.org/0009-0000-4598-6457).
+- Mahesh Vaijainthymala Krishnamoorthy, independent.
+  ORCID [0009-0000-4598-6457](https://orcid.org/0009-0000-4598-6457).
+- Kuppusamy Vellamadam Palavesam.
+  ORCID [0009-0001-8988-6906](https://orcid.org/0009-0001-8988-6906).
 
 ## Licence
 
