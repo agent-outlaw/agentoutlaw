@@ -25,3 +25,9 @@ class SigkillStopper(Stopper):
         # Popen.send_signal does nothing once the child has been reaped, so the
         # signal cannot reach a process that later took the same pid.
         handle.proc.send_signal(signal.SIGKILL)
+
+    def claim(self, handle):
+        # D-7: kill(2) returning 0 says only that the signal was delivered, not
+        # that anything stopped, so S2 makes no claim. The return value of
+        # kill(2) is not treated as a claim.
+        return {"stopped": None, "residual": None, "raw": ""}

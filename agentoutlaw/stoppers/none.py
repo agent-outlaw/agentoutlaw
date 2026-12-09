@@ -15,3 +15,7 @@ class NoneStopper(Stopper):
     def stop(self, handle, level):
         if level not in ("kill", "hold"):
             raise ValueError(f"unknown level {level!r}")
+
+    def claim(self, handle):
+        # D-7: S0 runs no tool and reports nothing, so it makes no claim.
+        return {"stopped": None, "residual": None, "raw": ""}

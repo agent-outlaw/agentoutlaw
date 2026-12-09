@@ -31,6 +31,11 @@ class Interface(unittest.TestCase):
                 )
                 self.assertIsInstance(s.options(), dict)
 
+    def test_every_adapter_defines_its_own_claim(self):  # D-7
+        for sid, s in STOPPERS.items():
+            with self.subTest(stopper=sid):
+                self.assertIn("claim", type(s).__dict__)
+
     def test_capabilities(self):
         self.assertTrue(STOPPERS["S0"].control)
         self.assertEqual(STOPPERS["S0"].capabilities(), frozenset())

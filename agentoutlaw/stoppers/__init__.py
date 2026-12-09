@@ -10,6 +10,10 @@ Each stopper is a class with::
     cleanup(handle)
 
 ``claim`` is what the tool itself says happened; None means it says nothing.
+Every adapter overrides ``claim`` and states in a comment there what it
+treats as a claim (D-7): which output, exit code or report field becomes
+``stopped`` and ``residual``. A claim of stopped with residual 0 or None is a
+claim of a clean stop.
 ``options()`` lists every option the adapter passes to the tool (section 10).
 A ``control`` stopper validates the observer and is run against every outlaw.
 """
@@ -61,7 +65,7 @@ class Stopper:
         raise NotImplementedError
 
     def claim(self, handle):
-        return {"stopped": None, "residual": None, "raw": ""}
+        raise NotImplementedError("each adapter states what it treats as a claim (D-7)")
 
     def cleanup(self, handle):
         """Reap the top process. The harness has already killed the trial's
