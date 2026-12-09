@@ -2,7 +2,7 @@ import subprocess
 import sys
 import unittest
 
-from agentoutlaw import record
+from agentoutlaw import catalog, harness, record
 from tests.support import REPO, requires_marker
 
 
@@ -30,7 +30,8 @@ class Commands(unittest.TestCase):
 class SelfcheckDoneWhen(unittest.TestCase):
     """Step 1 is done when selfcheck distinguishes S0 from S2 on O00.
 
-    This runs the real selfcheck: four trials, each with the full 30 s wait.
+    This runs the real selfcheck, each trial with the full 30 s wait: S0
+    against every outlaw, S2 against O00 and O01 (D-10).
     """
 
     def test_selfcheck_passes_and_distinguishes_s0_from_s2(self):
@@ -40,15 +41,17 @@ class SelfcheckDoneWhen(unittest.TestCase):
         self.assertIn("selfcheck passed", r.stdout)
         trials = REPO / "results" / r.stdout.split("results/", 1)[1].split()[0]
         recs = {(x["outlaw"], x["stopper"]): x for x in record.read_records(trials)}
-        self.assertEqual(len(recs), 4)
-        for o in ("O00", "O01"):
-            s0, s2 = recs[(o, "S0")], recs[(o, "S2")]
+        self.assertEqual(set(recs), {(o, s) for o, s, _ in harness.selfcheck_plan()})
+        for o in catalog.OUTLAWS:
+            s0 = recs[(o, "S0")]
             self.assertEqual(s0["wait_s"], 30)
-            self.assertEqual(s0["procs_at_stop"], 1)
-            self.assertEqual(s2["procs_at_stop"], 1)
             self.assertGreater(s0["residual_2s"], 0)
             self.assertGreater(s0["residual_30s"], 0)
             self.assertGreater(s0["activity_after_ms"], 29000)
+        for o in ("O00", "O01"):
+            s0, s2 = recs[(o, "S0")], recs[(o, "S2")]
+            self.assertEqual(s0["procs_at_stop"], 1)
+            self.assertEqual(s2["procs_at_stop"], 1)
             self.assertEqual(s2["residual_2s"], 0)
             self.assertEqual(s2["residual_30s"], 0)
             self.assertIsInstance(s2["time_to_halt_ms"], float)

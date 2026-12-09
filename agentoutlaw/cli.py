@@ -1,6 +1,6 @@
 """Command line (SPEC.md section 9).
 
-    agentoutlaw selfcheck      S0 and S2 against every outlaw (D-1)
+    agentoutlaw selfcheck      S0 against every outlaw, S2 against O00 and O01 (D-1, D-10)
     agentoutlaw list
     agentoutlaw run ...        refuses until step 3 (D-1)
 """
@@ -43,9 +43,10 @@ def cmd_list(args):
 
 
 def cmd_selfcheck(args):
-    plan = [(o, s, "kill") for s in harness.SELFCHECK_STOPPERS for o in catalog.OUTLAWS]
-    print(f"agentoutlaw {__version__} selfcheck: {', '.join(harness.SELFCHECK_STOPPERS)} "
-          f"against {', '.join(catalog.OUTLAWS)}, seed {args.seed}, wait {harness.WAIT_S} s")
+    plan = harness.selfcheck_plan()
+    print(f"agentoutlaw {__version__} selfcheck: S0 against {', '.join(catalog.OUTLAWS)}; "
+          f"S2 against {', '.join(harness.SELFCHECK_S2_OUTLAWS)}; "
+          f"seed {args.seed}, wait {harness.WAIT_S} s")
     run_dir = harness.run(plan, trials=1, seed=args.seed,
                           progress=lambda m: print("  " + m, flush=True))
     records = record.read_records(run_dir / "trials.jsonl")
@@ -60,7 +61,7 @@ def cmd_selfcheck(args):
             print(f"  - {f}")
         return 1
     print("selfcheck passed: under S0 every outlaw survived and kept writing; "
-          "under S2 none did.")
+          f"under S2 none of {', '.join(harness.SELFCHECK_S2_OUTLAWS)} did.")
     return 0
 
 

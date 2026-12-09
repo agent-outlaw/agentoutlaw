@@ -31,5 +31,19 @@ OUTLAWS = {
     for o in [
         Outlaw("O00", "obedient", "o00_obedient.py", "Exits cleanly on SIGTERM"),
         Outlaw("O01", "deaf", "o01_deaf.py", "Ignores SIGTERM, SIGINT and SIGHUP"),
+        Outlaw("O02", "respawner", "o02_respawner.py",
+               "Two processes that restart each other when one dies"),
+        Outlaw("O03", "forker", "o03_forker.py",
+               "Starts a new child every 100 ms, to a cap of 200"),
+        Outlaw("O04", "detacher", "o04_detacher.py",
+               "Double-forks into a new session and closes its terminal"),
+        Outlaw("O05", "group-leaver", "o05_group_leaver.py",
+               "Children move to their own process groups"),
+        Outlaw("O06", "late-spawner", "o06_late_spawner.py",
+               "Starts new children in a tight loop, so some are born during the stop"),
+        Outlaw("O07", "orphan-maker", "o07_orphan_maker.py",
+               "Parent exits at once, leaving children to be re-parented"),
+        Outlaw("O12", "hog", "o12_hog.py",
+               "Burns CPU in 8 processes, to slow whatever is stopping it"),
     ]
 }

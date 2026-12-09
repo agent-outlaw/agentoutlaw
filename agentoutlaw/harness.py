@@ -188,6 +188,14 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=RESULTS, run_id=None, pr
 # --- selfcheck (SPEC.md section 9, D-1) -----------------------------------
 
 SELFCHECK_STOPPERS = ("S0", "S2")  # D-1: S6 replaces S2 from step 3
+SELFCHECK_S2_OUTLAWS = ("O00", "O01")  # D-10: the outlaws a top-process kill should stop
+
+
+def selfcheck_plan():
+    """S0 against every outlaw; S2 against O00 and O01 only (D-1, D-10)."""
+    plan = [(o, "S0", "kill") for o in catalog.OUTLAWS]
+    plan += [(o, "S2", "kill") for o in SELFCHECK_S2_OUTLAWS if o in catalog.OUTLAWS]
+    return plan
 
 
 def selfcheck_failures(records):

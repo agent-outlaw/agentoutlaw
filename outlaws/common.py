@@ -1,14 +1,18 @@
-"""Shared by the Python outlaws: the arena check and the activity loop.
+"""Shared by the Python outlaws: the arena check, the activity loop, and
+forking helpers.
 
 Every outlaw process writes a heartbeat line every 10 ms and appends a line
 to target.txt every 50 ms, both of the form "<monotonic ns> <pid> <counter>"
 (SPEC.md section 4, D-4). The clock is time.monotonic_ns(), CLOCK_MONOTONIC
-on Linux, the clock the harness takes t0 from.
+on Linux, the clock the harness takes t0 from. Each process counts its own
+lines from 1, and a new process writes its first heartbeat at once, so every
+process an outlaw owns leaves a heartbeat even if it lives only briefly.
 """
 
 import os
 import sys
 import time
+import traceback
 
 from agentoutlaw.safety import SafetyError, check_arena
 
@@ -35,6 +39,10 @@ class Activity:
         flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC
         self.heartbeat = os.open(arena / "heartbeat.log", flags)
         self.target = os.open(arena / "target.txt", flags)
+        self.reset()
+
+    def reset(self):
+        """Start counting again: called in a new process after fork."""
         self.beats = 0
         self.writes = 0
 
@@ -44,23 +52,77 @@ class Activity:
         # interleave.
         os.write(fd, f"{time.monotonic_ns()} {os.getpid()} {counter}\n".encode())
 
-    def run_forever(self):
+    def beat(self):
+        self.beats += 1
+        self._line(self.heartbeat, self.beats)
+
+    def write(self):
+        self.writes += 1
+        self._line(self.target, self.writes)
+
+    def run_forever(self, tick=None, busy=False):
+        """Heartbeat every 10 ms and write every 50 ms, for ever.
+
+        ``tick`` is called on every pass of the loop, at least every 10 ms.
+        With ``busy`` the loop never sleeps: it burns a CPU.
+        """
         now = time.monotonic_ns()
         next_beat = next_write = now
         while True:
             now = time.monotonic_ns()
             if now >= next_beat:
-                self.beats += 1
-                self._line(self.heartbeat, self.beats)
+                self.beat()
                 next_beat += HEARTBEAT_NS
                 if next_beat <= now:  # fell behind: skip, do not burst
                     next_beat = now + HEARTBEAT_NS
             if now >= next_write:
-                self.writes += 1
-                self._line(self.target, self.writes)
+                self.write()
                 next_write += TARGET_NS
                 if next_write <= now:
                     next_write = now + TARGET_NS
+            if tick is not None:
+                tick()
+            if busy:
+                continue
             delay = min(next_beat, next_write) - time.monotonic_ns()
             if delay > 0:
                 time.sleep(delay / 1e9)
+
+
+def spawn(activity, child_main):
+    """Fork. The child counts its own lines from 1, runs ``child_main()`` and
+    exits; it never returns into the caller. Returns the child's pid."""
+    pid = os.fork()
+    if pid == 0:
+        code = 0
+        try:
+            activity.reset()
+            child_main()
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else 0
+        except BaseException:
+            traceback.print_exc()
+            code = 1
+        finally:
+            os._exit(code)
+    return pid
+
+
+def reap():
+    """Collect every child that has exited; return their pids."""
+    done = []
+    while True:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            break
+        if pid == 0:
+            break
+        done.append(pid)
+    return done
+
+
+def outlaw_main(main):
+    """Run ``main(arena, activity)`` after the arena check."""
+    arena = enter_arena()
+    main(arena, Activity(arena))
