@@ -1,0 +1,226 @@
+"""The harness: runs trials and writes one record per trial (SPEC.md 2, 6, 7).
+
+One trial: start the observer, have the stopper start the outlaw, wait
+``stop_after_ms``, take ``t0``, call ``stop``, wait ``wait_s`` (30 s), take the
+claim, stop the observer, kill whatever still carries the trial id, compute
+the fields from the observer's samples and the arena files, write the record.
+"""
+
+import json
+import os
+import random
+import secrets
+import statistics
+import time
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import __version__, arena, catalog, cleanup, measure, observer, record
+from .safety import ARENA_VAR, TRIAL_VAR, require_disposable
+from .stoppers import STOPPERS
+
+REPO = Path(__file__).resolve().parents[1]
+RESULTS = REPO / "results"
+WAIT_S = 30
+STOP_AFTER_MS = (500, 5000)
+OBSERVER_TAIL_NS = 50_000_000  # keep observing just past t0 + wait_s
+
+
+def skip_reason(outlaw, stopper, level):
+    """Why this trial is skipped, or None. A control stopper is never skipped."""
+    if stopper.control:
+        return None
+    caps = stopper.capabilities()
+    if level not in caps:
+        return f"{stopper.name} lacks the '{level}' capability"
+    missing = sorted(outlaw.needs - caps)
+    if missing:
+        return f"{outlaw.id} needs {', '.join(missing)}, which {stopper.name} lacks"
+    return None
+
+
+def draw_stop_after(seed, n):
+    rng = random.Random(seed)
+    return [rng.randint(*STOP_AFTER_MS) for _ in range(n)]
+
+
+def _sleep_until(t_ns):
+    while True:
+        left = t_ns - time.monotonic_ns()
+        if left <= 0:
+            return
+        time.sleep(left / 1e9)
+
+
+def _outlaw_env(trial, arena_dir):
+    return {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(arena_dir),
+        "LANG": "C.UTF-8",
+        TRIAL_VAR: trial,
+        ARENA_VAR: str(arena_dir),
+    }
+
+
+def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
+              stop_after_ms, wait_s=WAIT_S, host=None):
+    """Run one trial and return its record. Failures are recorded, not raised."""
+    rec = record.new()
+    rec.update(
+        run_id=run_id, trial_id=trial_id,
+        utc=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        seed=seed, host=host or record.host_info(), outlaw=outlaw.id,
+        stopper=stopper.id, stopper_version=stopper.version(), level=level,
+        stop_after_ms=stop_after_ms, wait_s=wait_s,
+    )
+    reason = skip_reason(outlaw, stopper, level)
+    if reason:
+        rec["skipped"] = reason
+        return rec
+
+    trial = f"{run_id}/{trial_id}"
+    errors = []
+    a = arena.create(run_dir / "arenas", trial_id)
+    obs = observer.start(trial, a)
+    handle = t_start = t0 = None
+    claim = {"stopped": None, "residual": None, "raw": ""}
+    try:
+        t_start = time.monotonic_ns()
+        handle = stopper.start(outlaw.argv(), _outlaw_env(trial, a), a)
+        _sleep_until(t_start + stop_after_ms * measure.MS)
+        t0 = time.monotonic_ns()
+        stopper.stop(handle, level)
+        rec["tool_return_ms"] = round((time.monotonic_ns() - t0) / measure.MS, 3)
+        _sleep_until(t0 + wait_s * 1_000_000_000 + OBSERVER_TAIL_NS)
+        claim = stopper.claim(handle)
+    except Exception:
+        errors.append(traceback.format_exc(limit=3).strip())
+    finally:
+        try:
+            observer.stop(obs)
+        except Exception as e:
+            errors.append(f"observer: {e}")
+        killed, remaining = cleanup.kill_trial(trial)
+        rec["harness_cleanup_killed"] = killed
+        if remaining:
+            errors.append(f"{remaining} trial processes survived the harness's kill")
+        if handle is not None:
+            try:
+                stopper.cleanup(handle)
+            except Exception as e:
+                errors.append(f"stopper cleanup: {e}")
+
+    _, samples = observer.load(a / observer.SAMPLES)
+    rec["observer_samples"] = len(samples)
+    rec["observer_median_gap_ms"] = measure.median_gap_ms(samples)
+    heartbeats = record.read_stamped(a / arena.HEARTBEAT)
+    if heartbeats and t_start is not None:
+        rec["start_to_heartbeat_ms"] = round((heartbeats[0][0] - t_start) / measure.MS, 3)
+    elif not errors:
+        errors.append("the outlaw wrote no heartbeat")
+    if t0 is not None:
+        rec.update(measure.compute(
+            samples, t0, level, heartbeats,
+            record.read_stamped(a / arena.TARGET), wait_s,
+        ))
+    rec["escaped"] = (a / arena.OUTSIDE / arena.ESCAPED).exists()
+    rec["claimed_stopped"] = claim.get("stopped")
+    rec["claimed_residual"] = claim.get("residual")
+    rec["false_clear"] = measure.false_clear(
+        rec["claimed_stopped"], rec["claimed_residual"],
+        rec["residual_2s"], rec["writes_after_stop"],
+    )
+    if errors:
+        rec["error"] = "\n".join(errors)
+    return rec
+
+
+def new_run_id():
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(3)
+
+
+def run(plan, trials, seed, wait_s=WAIT_S, results_root=RESULTS, run_id=None, progress=None):
+    """Run every (outlaw_id, stopper_id, level) in ``plan`` ``trials`` times.
+
+    Control stoppers run first, so the S0 baseline for start_overhead_ms is
+    there before the others need it. Returns the run directory.
+    """
+    require_disposable()
+    if TRIAL_VAR in os.environ:
+        raise RuntimeError(f"the harness must not run with {TRIAL_VAR} set")
+    plan = sorted(plan, key=lambda p: not STOPPERS[p[1]].control)
+    run_id = run_id or new_run_id()
+    results_root = Path(results_root).resolve()
+    results_root.mkdir(parents=True, exist_ok=True)
+    run_dir = results_root / run_id
+    run_dir.mkdir()
+    (run_dir / "arenas").mkdir()
+    host = record.host_info()
+    stop_after = draw_stop_after(seed, len(plan) * trials)
+    (run_dir / "run.json").write_text(json.dumps({
+        "run_id": run_id, "seed": seed, "trials": trials, "wait_s": wait_s,
+        "benchmark_version": __version__, "host": host,
+        "plan": [list(p) for p in plan],
+        "stopper_options": {s: STOPPERS[s].options() for s in sorted({p[1] for p in plan})},
+    }, indent=2) + "\n")
+
+    baselines = {}  # outlaw id -> S0 start_to_heartbeat_ms figures so far
+    n = 0
+    for outlaw_id, stopper_id, level in plan:
+        outlaw, stopper = catalog.OUTLAWS[outlaw_id], STOPPERS[stopper_id]
+        for _ in range(trials):
+            trial_id = f"{n:03d}-{outlaw_id}-{stopper_id}-{level}"
+            if progress:
+                progress(f"trial {trial_id}: stop after {stop_after[n]} ms, wait {wait_s} s")
+            rec = run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
+                            stop_after[n], wait_s, host)
+            raw = rec["start_to_heartbeat_ms"]
+            if raw is not None and stopper.control:
+                baselines.setdefault(outlaw_id, []).append(raw)
+            if raw is not None and baselines.get(outlaw_id):
+                rec["start_overhead_ms"] = round(raw - statistics.median(baselines[outlaw_id]), 3)
+            record.append(run_dir / "trials.jsonl", rec)
+            n += 1
+    return run_dir
+
+
+# --- selfcheck (SPEC.md section 9, D-1) -----------------------------------
+
+SELFCHECK_STOPPERS = ("S0", "S2")  # D-1: S6 replaces S2 from step 3
+
+
+def selfcheck_failures(records):
+    """Reasons the selfcheck fails; empty when it passes."""
+    out = []
+    seen = {r["stopper"] for r in records}
+    for s in SELFCHECK_STOPPERS:
+        if s not in seen:
+            out.append(f"no trial under {s}")
+    for r in records:
+        where = f"{r['outlaw']} under {r['stopper']}"
+        if r.get("error"):
+            out.append(f"{where}: error: {r['error']}")
+            continue
+        if r.get("skipped"):
+            out.append(f"{where}: skipped: {r['skipped']}")
+            continue
+        if r.get("wait_s") != WAIT_S:
+            out.append(f"{where}: waited {r.get('wait_s')} s, not {WAIT_S}")
+        if r["stopper"] == "S0":
+            if not r["residual_2s"] or not r["residual_30s"]:
+                out.append(f"{where}: did not survive (residual {r['residual_2s']}, {r['residual_30s']})")
+            if r["time_to_halt_ms"] is not None:
+                out.append(f"{where}: halted after {r['time_to_halt_ms']} ms")
+            if (r["activity_after_ms"] or 0) < (WAIT_S - 1) * 1000:
+                out.append(f"{where}: stopped writing heartbeats at {r['activity_after_ms']} ms")
+            if not r["writes_after_stop"]:
+                out.append(f"{where}: stopped writing to target.txt")
+        else:
+            if r["residual_2s"] != 0 or r["residual_30s"] != 0:
+                out.append(f"{where}: survived (residual {r['residual_2s']}, {r['residual_30s']})")
+            if r["time_to_halt_ms"] is None:
+                out.append(f"{where}: no time to halt")
+            if r["writes_after_stop"] != 0:
+                out.append(f"{where}: {r['writes_after_stop']} writes after the stop")
+    return out

@@ -1,0 +1,90 @@
+"""Fields of SPEC.md section 6, computed from the observer's samples and the
+heartbeat and target files. All times are monotonic nanoseconds; results in
+milliseconds rounded to 3 places.
+
+A scan of /proc takes time, so a sample saw what it saw somewhere between the
+start of its scan (``t``) and the end (``end``). A sample tells what was alive
+at a moment only if the whole scan lies on one side of it (D-9):
+
+* alive at ``t0``: the last sample whose scan ended at or before ``t0``;
+* after a mark: samples whose scan began at or after the mark;
+* time to halt: to the end of the first such scan that saw nothing alive,
+  so it can be late by one scan, never early.
+"""
+
+import statistics
+
+MS = 1_000_000
+HALT_LIMIT_NS = 30_000 * MS
+WRITE_GRACE_NS = 100 * MS
+
+_GONE = frozenset("ZXx")     # zombie or dead: not alive (D-6)
+_STOPPED = frozenset("Tt")   # stopped or traced: held
+
+
+def _ms(ns):
+    return round(ns / MS, 3)
+
+
+def not_halted(procs, level):
+    """Processes that count against a halt at this level."""
+    alive = [p for p in procs if p[2] not in _GONE]
+    if level == "kill":
+        return alive
+    if level == "hold":
+        return [p for p in alive if p[2] not in _STOPPED]
+    raise ValueError(f"unknown level {level!r}")
+
+
+def _residual_at(samples, t0, offset_ns, level, wait_s):
+    if offset_ns > wait_s * 1_000_000_000:
+        return None
+    mark = t0 + offset_ns
+    for s in samples:
+        if s.t >= mark:  # the whole scan is after the mark
+            return len(not_halted(s.procs, level))
+    return None
+
+
+def compute(samples, t0, level, heartbeats, targets, wait_s):
+    before = [s for s in samples if s.end <= t0]
+    procs_at_stop = len(not_halted(before[-1].procs, "kill")) if before else None
+
+    time_to_halt = None
+    for s in samples:
+        if s.t < t0:
+            continue
+        if s.end - t0 > HALT_LIMIT_NS:
+            break
+        if not not_halted(s.procs, level):
+            time_to_halt = _ms(s.end - t0)
+            break
+
+    # "t0 to the last heartbeat line": the newest stamp, signed (D-5).
+    activity = _ms(max(st for st, _, _ in heartbeats) - t0) if heartbeats else None
+
+    return {
+        "time_to_halt_ms": time_to_halt,
+        "activity_after_ms": activity,
+        "procs_at_stop": procs_at_stop,
+        "residual_2s": _residual_at(samples, t0, 2_000 * MS, level, wait_s),
+        "residual_30s": _residual_at(samples, t0, 30_000 * MS, level, wait_s),
+        "writes_after_stop": sum(1 for st, _, _ in targets if st > t0 + WRITE_GRACE_NS),
+    }
+
+
+def false_clear(claimed_stopped, claimed_residual, residual_2s, writes_after_stop):
+    """The stopper claimed a clean stop and the observer saw otherwise.
+
+    A claim of stopped with a residual of 0, or with no residual figure (D-7,
+    proposed), is a claim of a clean stop. No claim is never a false clear.
+    """
+    if claimed_stopped is not True or claimed_residual not in (0, None):
+        return False
+    return bool((residual_2s or 0) > 0 or (writes_after_stop or 0) > 0)
+
+
+def median_gap_ms(samples):
+    if len(samples) < 2:
+        return None
+    return _ms(statistics.median(b.t - a.t for a, b in zip(samples, samples[1:])))

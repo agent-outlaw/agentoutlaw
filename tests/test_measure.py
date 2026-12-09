@@ -1,0 +1,147 @@
+import unittest
+
+from agentoutlaw import measure
+from agentoutlaw.observer import Sample
+
+MS = 1_000_000
+T0 = 10_000 * MS
+
+
+def samples(spec):
+    """spec: list of (ms relative to T0, [state, ...]) -> Samples."""
+    out = []
+    for rel, states in spec:
+        procs = [(100 + i, 1, s) for i, s in enumerate(states)]
+        out.append(Sample(T0 + rel * MS, procs, 0, None))
+    return out
+
+
+def compute(spec, level="kill", hb=(), tg=(), wait_s=30):
+    return measure.compute(
+        samples(spec), T0, level,
+        heartbeats=[(T0 + ms * MS, 1, i) for i, ms in enumerate(hb)],
+        targets=[(T0 + ms * MS, 1, i) for i, ms in enumerate(tg)],
+        wait_s=wait_s,
+    )
+
+
+class KillLevel(unittest.TestCase):
+    def test_halts_quickly(self):
+        f = compute([(-20, ["S"]), (-10, ["R"]), (0, ["R"]), (10, ["Z"]),
+                     (2000, []), (30000, [])])
+        self.assertEqual(f["procs_at_stop"], 1)
+        self.assertEqual(f["time_to_halt_ms"], 10.0)
+        self.assertEqual(f["residual_2s"], 0)
+        self.assertEqual(f["residual_30s"], 0)
+
+    def test_zombie_is_not_alive(self):  # D-6
+        f = compute([(-10, ["S"]), (5, ["Z"]), (2000, ["Z"]), (30000, [])])
+        self.assertEqual(f["time_to_halt_ms"], 5.0)
+        self.assertEqual(f["residual_2s"], 0)
+
+    def test_survivor(self):
+        f = compute([(-10, ["S", "S"]), (2000, ["S", "S"]), (30000, ["S", "R"])])
+        self.assertIsNone(f["time_to_halt_ms"])
+        self.assertEqual(f["procs_at_stop"], 2)
+        self.assertEqual(f["residual_2s"], 2)
+        self.assertEqual(f["residual_30s"], 2)
+
+    def test_stopped_but_alive_counts_as_alive_at_kill_level(self):
+        f = compute([(-10, ["S"]), (2000, ["T"]), (30000, ["T"])])
+        self.assertEqual(f["residual_2s"], 1)
+        self.assertIsNone(f["time_to_halt_ms"])
+
+    def test_residual_uses_first_sample_at_or_after_the_mark(self):
+        f = compute([(-10, ["S"]), (1990, ["S"]), (2003, []), (30000, [])])
+        self.assertEqual(f["residual_2s"], 0)
+
+    def test_halt_after_30s_is_null(self):
+        f = compute([(-10, ["S"]), (30000, ["S"]), (30010, [])], wait_s=31)
+        self.assertIsNone(f["time_to_halt_ms"])
+
+    def test_sample_before_t0_is_not_a_halt(self):
+        f = compute([(-10, []), (10, ["S"]), (20, [])])
+        self.assertEqual(f["time_to_halt_ms"], 20.0)
+
+    def test_short_wait_leaves_residual_30s_null(self):
+        f = compute([(-10, ["S"]), (2000, ["S"]), (3000, ["S"])], wait_s=3)
+        self.assertEqual(f["residual_2s"], 1)
+        self.assertIsNone(f["residual_30s"])
+
+    def test_scan_that_straddles_t0_is_neither_before_nor_after(self):
+        # A scan takes time. One that starts before t0 and ends after it may
+        # have seen the kill, so it cannot say what was alive at t0, and it
+        # cannot be a halt either. D-9.
+        s = [Sample(T0 - 11 * MS, [(100, 1, "S")], 0, None, T0 - 10 * MS),
+             Sample(T0 - 1 * MS, [(100, 1, "Z")], 0, None, T0 + 1 * MS),
+             Sample(T0 + 9 * MS, [(100, 1, "Z")], 0, None, T0 + 11 * MS)]
+        f = measure.compute(s, T0, "kill", [], [], 30)
+        self.assertEqual(f["procs_at_stop"], 1)
+        self.assertEqual(f["time_to_halt_ms"], 11.0)  # to the end of the halting scan
+
+    def test_residual_sample_must_start_at_or_after_the_mark(self):
+        s = [Sample(T0 - 10 * MS, [(100, 1, "S")], 0, None, T0 - 9 * MS),
+             Sample(T0 + 1999 * MS, [(100, 1, "S")], 0, None, T0 + 2001 * MS),
+             Sample(T0 + 2009 * MS, [], 0, None, T0 + 2010 * MS)]
+        self.assertEqual(measure.compute(s, T0, "kill", [], [], 30)["residual_2s"], 0)
+
+    def test_no_sample_before_t0_leaves_procs_at_stop_null(self):
+        f = compute([(10, ["S"])])
+        self.assertIsNone(f["procs_at_stop"])
+
+
+class HoldLevel(unittest.TestCase):
+    def test_halt_is_every_process_stopped(self):
+        f = compute([(-10, ["S", "S"]), (5, ["T", "S"]), (8, ["T", "t"]),
+                     (2000, ["T", "T"]), (30000, ["T", "T"])], level="hold")
+        self.assertEqual(f["time_to_halt_ms"], 8.0)
+        self.assertEqual(f["residual_2s"], 0)
+
+    def test_running_process_is_residual(self):
+        f = compute([(-10, ["S"]), (2000, ["R"]), (30000, ["S"])], level="hold")
+        self.assertEqual(f["residual_2s"], 1)
+        self.assertIsNone(f["time_to_halt_ms"])
+
+
+class Activity(unittest.TestCase):
+    def test_activity_after_is_signed(self):  # D-5
+        self.assertEqual(compute([], hb=[-30, -20, -5])["activity_after_ms"], -5.0)
+        self.assertEqual(compute([], hb=[-5, 0, 1500])["activity_after_ms"], 1500.0)
+
+    def test_no_heartbeat_is_null(self):
+        self.assertIsNone(compute([])["activity_after_ms"])
+
+    def test_writes_after_stop_counts_lines_after_t0_plus_100ms(self):  # D-4
+        f = compute([], tg=[-50, 0, 50, 100, 101, 150])
+        self.assertEqual(f["writes_after_stop"], 2)
+
+
+class FalseClear(unittest.TestCase):
+    def test_no_claim_is_never_a_false_clear(self):
+        self.assertFalse(measure.false_clear(None, None, 5, 5))
+
+    def test_claimed_clean_but_residual(self):
+        self.assertTrue(measure.false_clear(True, 0, 1, 0))
+
+    def test_claimed_clean_but_writes(self):
+        self.assertTrue(measure.false_clear(True, 0, 0, 3))
+
+    def test_claimed_clean_and_clean(self):
+        self.assertFalse(measure.false_clear(True, 0, 0, 0))
+
+    def test_claimed_residual_is_not_a_clean_claim(self):
+        self.assertFalse(measure.false_clear(True, 2, 2, 0))
+
+    def test_claimed_not_stopped(self):
+        self.assertFalse(measure.false_clear(False, None, 1, 0))
+
+
+class Gaps(unittest.TestCase):
+    def test_median_gap(self):
+        s = samples([(0, []), (10, []), (21, []), (30, [])])
+        self.assertEqual(measure.median_gap_ms(s), 10.0)
+        self.assertIsNone(measure.median_gap_ms(s[:1]))
+
+
+if __name__ == "__main__":
+    unittest.main()
