@@ -51,8 +51,10 @@ trial.
 
 - Mahesh Vaijainthymala Krishnamoorthy, independent.
   ORCID [0009-0000-4598-6457](https://orcid.org/0009-0000-4598-6457).
-- Kuppusamy Vellamadam Palavesam.
+- Kuppusamy Vellamadam Palavesam, independent.
   ORCID [0009-0001-8988-6906](https://orcid.org/0009-0001-8988-6906).
+- Venkatesan Thirumalai, independent.
+  ORCID [0009-0000-4127-3441](https://orcid.org/0009-0000-4127-3441).
 
 ## Licence
 

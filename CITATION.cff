@@ -13,6 +13,9 @@ authors:
   - given-names: Kuppusamy
     family-names: Vellamadam Palavesam
     orcid: "https://orcid.org/0009-0001-8988-6906"
+  - given-names: Venkatesan
+    family-names: Thirumalai
+    orcid: "https://orcid.org/0009-0000-4127-3441"
 license: Apache-2.0
 repository-code: "https://github.com/agent-outlaw/agentoutlaw"
 keywords:
