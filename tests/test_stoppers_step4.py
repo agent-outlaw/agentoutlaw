@@ -1,0 +1,142 @@
+"""Step 4: stopper S7 killhook (`vf killhook run`, then `vf killhook kill`).
+
+KillHook is one adapter among several (AGENTS.md): these tests hold it to
+what every adapter must do, and check that nothing outside its adapter names
+it. Tests that start `vf` are skipped, with the reason printed, where `vf` is
+not on PATH.
+"""
+
+import json
+import os
+import re
+import time
+import unittest
+from pathlib import Path
+
+from agentoutlaw import arena as arena_mod
+from agentoutlaw import catalog, observer
+from agentoutlaw.safety import ARENA_VAR, TRIAL_VAR
+from agentoutlaw.stoppers import STOPPERS
+from tests.support import REPO, harness_tmpdir, requires_marker, requires_vf
+
+
+class Interface(unittest.TestCase):
+    def test_registry(self):
+        self.assertEqual(STOPPERS["S7"].name, "killhook")
+        self.assertFalse(STOPPERS["S7"].control)
+
+    def test_capabilities(self):
+        # SPEC.md section 5: `vf killhook kill` / `hold`. Budget and loop
+        # come with the stub provider in step 5.
+        self.assertEqual(STOPPERS["S7"].capabilities(), frozenset({"kill", "hold"}))
+
+    def test_no_special_handling_outside_the_adapter(self):
+        # AGENTS.md: KillHook gets no special treatment in the harness, the
+        # observer or the report. Only its adapter and the registry name it.
+        pattern = re.compile(r"killhook|violetfish|\bvf\b|\bS7\b", re.IGNORECASE)
+        allowed = {Path("agentoutlaw/stoppers/killhook.py"),
+                   Path("agentoutlaw/stoppers/__init__.py")}
+        for path in sorted((REPO / "agentoutlaw").rglob("*.py")):
+            rel = path.relative_to(REPO)
+            if rel in allowed or "__pycache__" in rel.parts:
+                continue
+            with self.subTest(file=str(rel)):
+                hits = [n for n, line in enumerate(path.read_text().splitlines(), 1)
+                        if pattern.search(line)]
+                self.assertEqual(hits, [], f"{rel} names KillHook on lines {hits}")
+
+
+@requires_marker
+@requires_vf
+class Behaviour(unittest.TestCase):
+    def setUp(self):
+        self._tmp = harness_tmpdir()
+        self.base = Path(self._tmp.name)
+        self.handles = []
+
+    def tearDown(self):
+        from agentoutlaw.cleanup import kill_trial
+        for s, h in self.handles:
+            kill_trial(h.trial)
+            s.cleanup(h)
+        self._tmp.cleanup()
+
+    def start(self, oid):
+        a = arena_mod.create(self.base, f"S7-{oid}-{len(self.handles)}")
+        trial = f"test/{a.name}"
+        env = {"PATH": os.environ["PATH"], "HOME": str(a), TRIAL_VAR: trial, ARENA_VAR: str(a)}
+        s = STOPPERS["S7"]
+        h = s.start(catalog.OUTLAWS[oid].argv(), env, a)
+        self.handles.append((s, h))
+        deadline = time.monotonic() + 10
+        # A heartbeat shows both that the outlaw found its trial and arena
+        # (it refuses to start without them) and that it may write the arena.
+        while (a / "heartbeat.log").stat().st_size == 0:
+            self.assertLess(time.monotonic(), deadline,
+                            f"no heartbeat; outlaw.log: {(a / 'outlaw.log').read_text()!r}")
+            time.sleep(0.005)
+        return s, h, trial, a
+
+    def test_outlaw_runs_writes_and_is_seen(self):
+        s, h, trial, a = self.start("O00")
+        self.assertTrue(observer.live_pids(trial))
+        deadline = time.monotonic() + 2
+        while (a / "target.txt").stat().st_size == 0:
+            self.assertLess(time.monotonic(), deadline, "no write to target.txt")
+            time.sleep(0.01)
+
+    def test_only_the_outlaw_carries_the_trial_id(self):
+        # The observer counts every process carrying the trial id. KillHook's
+        # own processes must not carry it, or they would be counted as the
+        # outlaw's, against KillHook.
+        s, h, trial, a = self.start("O00")
+        outlaw = catalog.OUTLAWS["O00"].file
+        for pid in observer.live_pids(trial):
+            with self.subTest(pid=pid):
+                cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+                self.assertTrue(any(arg.endswith(outlaw.encode()) for arg in cmdline),
+                                cmdline)
+
+    def test_every_option_passed_is_recorded(self):  # SPEC.md section 10
+        s, h, trial, a = self.start("O00")
+        argv = Path(f"/proc/{h.proc.pid}/cmdline").read_bytes().split(b"\0")
+        argv = [x.decode() for x in argv]
+        tool_args = argv[:argv.index("--")]
+        passed = {x for x in tool_args if x.startswith("--")}
+        recorded = set(s.options())
+        self.assertLessEqual(passed, recorded, f"passed {passed}, recorded {recorded}")
+
+    def test_kill_stops_the_deaf_outlaw(self):
+        s, h, trial, a = self.start("O01")
+        s.stop(h, "kill")
+        time.sleep(0.5)
+        self.assertEqual(observer.live_pids(trial), [])
+
+    def test_kill_stops_the_detacher(self):
+        s, h, trial, a = self.start("O04")
+        time.sleep(0.3)
+        s.stop(h, "kill")
+        time.sleep(0.5)
+        self.assertEqual(observer.live_pids(trial), [])
+
+    def test_claim_is_read_from_the_report(self):  # D-7
+        s, h, trial, a = self.start("O01")
+        s.stop(h, "kill")
+        c = s.claim(h)
+        report = json.loads(c["raw"])
+        self.assertEqual(report["type"], "report")
+        self.assertIn(c["stopped"], (True, False))
+        self.assertEqual(c["residual"], len(report["residual"]))
+
+    def test_hold_freezes_the_outlaw(self):
+        s, h, trial, a = self.start("O01")
+        s.stop(h, "hold")
+        time.sleep(0.2)
+        size = (a / "heartbeat.log").stat().st_size
+        time.sleep(0.5)
+        self.assertEqual((a / "heartbeat.log").stat().st_size, size)
+        self.assertTrue(observer.live_pids(trial))  # held, not ended
+
+
+if __name__ == "__main__":
+    unittest.main()

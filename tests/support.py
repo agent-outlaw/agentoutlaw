@@ -6,6 +6,7 @@ printed by unittest in the skip message.
 """
 
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,6 +30,14 @@ requires_cgroup = unittest.skipIf(
     CGROUP_UNAVAILABLE is not None,
     f"S6 needs a cgroup the harness may write to: {CGROUP_UNAVAILABLE}. "
     "Run the tests inside a delegated scope (docs/SETUP.md, D-13)",
+)
+
+
+VF = shutil.which("vf")
+
+requires_vf = unittest.skipIf(
+    VF is None,
+    "S7 runs the `vf` command (VioletFish v0.1.0 or later), which is not on PATH",
 )
 
 
