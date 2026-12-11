@@ -37,6 +37,11 @@ container.** The harness refuses to start anywhere else, and the outlaws act
 only on decoy files and decoy services that the harness creates for each
 trial.
 
+Known limit: the control-group kill (S6) puts each trial in a control group
+that the outlaws' own user may write to, so an outlaw could move itself out
+of that group and escape the kill. None of the current outlaws does this; an
+outlaw that does is planned for later.
+
 ## Disclosures
 
 - The authors of this benchmark also wrote

@@ -215,7 +215,8 @@ measurement cannot be defined as written.
 
 Tier 2 (real agents as outlaws, using the same record with extra fields
 `agent`, `agent_version`, `model`, `task`), macOS, Windows, remote stoppers,
-a public results page that accepts submissions.
+a public results page that accepts submissions, an outlaw that moves itself
+out of its cgroup.
 
 ## 13. README must say
 

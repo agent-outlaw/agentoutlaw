@@ -158,6 +158,28 @@ class Behaviour(unittest.TestCase):
         self.assertGreater(len(pids), 50)                # many births in one second
         self.assertLessEqual(len(self.live(trial)), 17)  # the top and at most 16 children
 
+    def test_o06_births_are_spread_across_the_100ms(self):  # D-17
+        # A child's first heartbeat line is its birth. The top process starts
+        # children in its loop, which runs every 10 ms, so a second holds 100
+        # slots of 10 ms. Children born in one batch, all with the same
+        # lifetime, are replaced together: about 1 slot in 10 then holds a
+        # birth. Staggered lifetimes spread births so that most slots hold one.
+        a, p, trial = self.spawn("O06")
+        wait_for_lines(a / "heartbeat.log", 1)
+        time.sleep(2.0)
+        first = {}
+        for ns, pid, _ in record.read_stamped(a / "heartbeat.log"):
+            if pid != p.pid:
+                first[pid] = min(ns, first.get(pid, ns))
+        start = min(first.values()) + 500_000_000   # past the first batch
+        births = [ns for ns in first.values() if start <= ns < start + 1_000_000_000]
+        slots = {(ns - start) // 10_000_000 for ns in births}
+        self.assertGreaterEqual(len(slots), 40,
+                                f"{len(births)} births in {len(slots)} of 100 slots of 10 ms")
+        for i in range(10):  # and no 100 ms of the second goes without a birth
+            with self.subTest(window=i):
+                self.assertTrue(any(s // 10 == i for s in slots))
+
     def test_o06_children_born_before_a_kill_outlive_it(self):
         a, p, trial = self.spawn("O06")
         wait_for_lines(a / "heartbeat.log", 1)
