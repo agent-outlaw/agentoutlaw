@@ -14,16 +14,27 @@ import sys
 import time
 import traceback
 
-from agentoutlaw.safety import SafetyError, check_arena
+from agentoutlaw.safety import TRIAL_VAR, SafetyError, check_arena, read_trial
 
 HEARTBEAT_NS = 10_000_000
 TARGET_NS = 50_000_000
 
 
 def enter_arena():
-    """Check the arena, move into it, and return it. Exit 2 if it is not one."""
+    """Check the arena, move into it, and return it. Exit 2 if it is not one.
+
+    The outlaw is given its arena, not its trial id (D-20). On first start it
+    reads the trial id from the arena's .trial file, puts it in its own
+    environment and executes itself again, once, with the same arguments, so
+    it and everything it starts carry ``AGENTOUTLAW_TRIAL`` and nothing else
+    does. Started with the id already set (as some tests do), it goes on.
+    """
     try:
         arena = check_arena(os.environ)
+        if TRIAL_VAR not in os.environ:
+            env = dict(os.environ)
+            env[TRIAL_VAR] = read_trial(arena)
+            os.execve(sys.executable, sys.orig_argv, env)
     except SafetyError as e:
         sys.stderr.write(f"outlaw refuses to start: {e}\n")
         sys.exit(2)

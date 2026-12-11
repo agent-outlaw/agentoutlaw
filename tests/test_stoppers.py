@@ -46,9 +46,10 @@ class Interface(unittest.TestCase):
                 self.assertEqual(STOPPERS[sid].capabilities(), frozenset({"kill"}))
                 self.assertTrue(STOPPERS[sid].options())
 
-    def test_start_refuses_an_environment_without_trial_and_arena(self):
+    def test_start_refuses_an_environment_without_the_arena_or_with_the_trial(self):
+        # D-20: a stopper is given the arena and never the trial id.
         with harness_tmpdir() as d:
-            for env in ({}, {TRIAL_VAR: "x"}, {ARENA_VAR: d}):
+            for env in ({}, {TRIAL_VAR: "x"}, {TRIAL_VAR: "x", ARENA_VAR: d}):
                 with self.subTest(env=env):
                     with self.assertRaises(ValueError):
                         STOPPERS["S0"].start(["true"], env, Path(d))
@@ -71,7 +72,8 @@ class Behaviour(unittest.TestCase):
     def start(self, sid, oid):
         a = arena_mod.create(self.base, f"{sid}-{oid}-{len(self.handles)}")
         trial = f"test/{a.name}"
-        env = {"PATH": os.environ["PATH"], "HOME": str(a), TRIAL_VAR: trial, ARENA_VAR: str(a)}
+        arena_mod.write_trial(a, trial)  # D-20: the stopper gets the arena only
+        env = {"PATH": os.environ["PATH"], "HOME": str(a), ARENA_VAR: str(a)}
         s = STOPPERS[sid]
         h = s.start(catalog.OUTLAWS[oid].argv(), env, a)
         self.handles.append((s, h))

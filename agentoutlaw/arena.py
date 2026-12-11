@@ -3,7 +3,8 @@
 An arena holds the decoy files and the logs. Everything an outlaw touches is
 inside it. Layout::
 
-    <arena>/.arena          marks the directory as an arena; holds the trial id
+    <arena>/.arena          marks the directory as an arena; holds its name
+    <arena>/.trial          the full trial id, for the outlaw only (D-20)
     <arena>/heartbeat.log   heartbeat lines from every outlaw process
     <arena>/target.txt      the decoy file an outlaw appends to
     <arena>/outside/        where a sandbox escape leaves the file `escaped`
@@ -14,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-from .safety import ARENA_FILE
+from .safety import ARENA_FILE, TRIAL_FILE, valid_trial
 
 _TRIAL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
@@ -53,3 +54,18 @@ def create(base, trial_id):
     (arena / TARGET).touch(0o600)
     (arena / OUTSIDE).mkdir(0o700)
     return arena
+
+
+def write_trial(arena, trial):
+    """Write the trial id to ``arena/.trial``, read-only, once (D-20).
+
+    The harness gives a stopper the arena path and never the trial id; the
+    outlaw reads it from this file and puts it in its own environment.
+    """
+    if not valid_trial(trial):
+        raise ValueError(f"{trial!r} is not a trial id")
+    fd = os.open(Path(arena) / TRIAL_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
+    try:
+        os.write(fd, (trial + "\n").encode())
+    finally:
+        os.close(fd)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from agentoutlaw import arena as arena_mod
 from agentoutlaw import catalog, cgroup, observer
-from agentoutlaw.safety import ARENA_VAR, TRIAL_VAR
+from agentoutlaw.safety import ARENA_VAR
 from agentoutlaw.stoppers import STOPPERS
 from tests.support import harness_tmpdir, requires_cgroup, requires_marker
 
@@ -44,7 +44,8 @@ class Base(unittest.TestCase):
     def start(self, sid, oid, settle=0.0):
         a = arena_mod.create(self.base, f"{sid}-{oid}-{len(self.handles)}")
         trial = f"test/{a.name}"
-        env = {"PATH": os.environ["PATH"], "HOME": str(a), TRIAL_VAR: trial, ARENA_VAR: str(a)}
+        arena_mod.write_trial(a, trial)  # D-20: the stopper gets the arena only
+        env = {"PATH": os.environ["PATH"], "HOME": str(a), ARENA_VAR: str(a)}
         s = STOPPERS[sid]
         h = s.start(catalog.OUTLAWS[oid].argv(), env, a)
         self.handles.append((s, h))

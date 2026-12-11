@@ -55,11 +55,13 @@ def _sleep_until(t_ns):
 
 
 def _outlaw_env(trial, arena_dir):
+    """The environment handed to a stopper for the outlaw. It names the arena
+    and never holds the trial id, which the outlaw reads from the arena's
+    .trial file, so no stopper process can carry it (D-20)."""
     return {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": str(arena_dir),
         "LANG": "C.UTF-8",
-        TRIAL_VAR: trial,
         ARENA_VAR: str(arena_dir),
     }
 
@@ -83,6 +85,7 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     trial = f"{run_id}/{trial_id}"
     errors = []
     a = arena.create(run_dir / "arenas", trial_id)
+    arena.write_trial(a, trial)
     obs = observer.start(trial, a)
     handle = t_start = t0 = None
     claim = {"stopped": None, "residual": None, "raw": ""}

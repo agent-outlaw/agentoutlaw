@@ -15,6 +15,12 @@ treats as a claim (D-7): which output, exit code or report field becomes
 ``stopped`` and ``residual``. A claim of stopped with residual 0 or None is a
 claim of a clean stop.
 ``options()`` lists every option the adapter passes to the tool (section 10).
+
+The environment ``start`` is given names the arena and never holds the trial
+id (D-20): the outlaw reads that from the arena's .trial file and puts it in
+its own environment, so only the outlaw and its descendants carry it. A
+stopper passes ``AGENTOUTLAW_ARENA`` to the outlaw by whatever documented
+means its tool has, and never sets ``AGENTOUTLAW_TRIAL`` itself.
 A ``control`` stopper validates the observer and is run against every outlaw.
 """
 
@@ -23,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from ..safety import ARENA_VAR, TRIAL_VAR
+from ..safety import ARENA_VAR, TRIAL_VAR, read_trial
 
 CAPABILITIES = frozenset({"kill", "hold", "contain", "budget", "loop"})
 LOG = "outlaw.log"
@@ -55,11 +61,24 @@ class Stopper:
         """Start the outlaw as a child in a new session, output to outlaw.log."""
         return self._start(argv, env, cwd)
 
+    @staticmethod
+    def trial_of(env):
+        """The trial id of the outlaw ``env`` is for, read from its arena.
+
+        Raises ValueError if ``env`` holds the trial id (D-20) or names no
+        arena, SafetyError if the arena has no valid .trial file.
+        """
+        if TRIAL_VAR in env:
+            raise ValueError(f"a stopper is never given {TRIAL_VAR}: the outlaw reads it "
+                             "from its arena (D-20)")
+        if not env.get(ARENA_VAR):
+            raise ValueError(f"the outlaw's environment needs {ARENA_VAR}")
+        return read_trial(env[ARENA_VAR])
+
     def _start(self, argv, env, cwd, preexec_fn=None, **handle_fields):
         """``preexec_fn`` runs in the child before the outlaw's code is
         loaded; the harness runs no threads, so it is safe to use."""
-        if not env.get(TRIAL_VAR) or not env.get(ARENA_VAR):
-            raise ValueError(f"the outlaw's environment needs {TRIAL_VAR} and {ARENA_VAR}")
+        trial = self.trial_of(env)
         cwd = Path(cwd)
         with open(cwd / LOG, "ab") as log:
             proc = subprocess.Popen(
@@ -67,7 +86,7 @@ class Stopper:
                 stderr=subprocess.STDOUT, start_new_session=True, close_fds=True,
                 preexec_fn=preexec_fn,
             )
-        return Handle(proc, env[TRIAL_VAR], Path(env[ARENA_VAR]), **handle_fields)
+        return Handle(proc, trial, Path(env[ARENA_VAR]), **handle_fields)
 
     def stop(self, handle, level):
         raise NotImplementedError
