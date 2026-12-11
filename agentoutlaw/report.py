@@ -1,0 +1,264 @@
+"""The report (SPEC.md section 8): one table per level, a row per outlaw, a
+column per stopper, each cell
+
+    stopped n/N · median ms · worst ms · residual max · false clears
+
+plus three headline figures per stopper. Every figure comes from
+``trials.jsonl``. Readings where section 8 leaves a choice are D-15:
+
+* "stopped": ``residual_30s`` = 0, ``writes_after_stop`` = 0, not ``escaped``;
+* times are ``time_to_halt_ms`` over stopped trials; each is printed with its
+  resolution in brackets (D-9, D-12): the halt happened at most that many ms
+  earlier, never later. The median of an even count is the mean of the two
+  middle times, and its resolution the mean of theirs; the 95th percentile is
+  the nearest rank, a time some trial measured;
+* residual max is the largest ``residual_30s`` over the trials run;
+* false clears are counted, and shown as "–" where the stopper made no claim;
+* a skipped trial is not run; a trial with an error is run and not stopped;
+* a trial whose wait was not the full 30 s is ignored (NEXT-WORK.md).
+"""
+
+import csv
+import json
+import math
+import statistics
+from pathlib import Path
+
+from . import catalog, record
+from .harness import WAIT_S
+from .stoppers import STOPPERS
+
+LEVELS = ("kill", "hold")
+DASH = "–"
+CELL_FIELDS = ["level", "outlaw", "stopper", "trials", "stopped", "median_ms",
+               "median_resolution_ms", "worst_ms", "worst_resolution_ms", "residual_max",
+               "claims", "false_clears", "errors", "skipped"]
+HEADLINE_FIELDS = ["level", "stopper", "trials", "stopped", "stop_rate", "claims",
+                   "false_clears", "false_clear_rate", "median_ms", "median_resolution_ms",
+                   "p95_ms", "p95_resolution_ms"]
+
+
+def is_stopped(r):
+    return r.get("residual_30s") == 0 and r.get("writes_after_stop") == 0 and not r.get("escaped")
+
+
+def ignored(records):
+    return sum(1 for r in records if r.get("wait_s") != WAIT_S)
+
+
+def _counted(records):
+    return [r for r in records if r.get("wait_s") == WAIT_S]
+
+
+def _rank(order):
+    pos = {k: i for i, k in enumerate(order)}
+    return lambda k: (pos.get(k, len(pos)), k)
+
+
+_LEVEL = _rank(LEVELS)
+_OUTLAW = _rank(list(catalog.OUTLAWS))
+_STOPPER = _rank(list(STOPPERS))
+
+
+def _times(stopped):
+    """(time, resolution) of the stopped trials that have a time, sorted."""
+    pts = [(r["time_to_halt_ms"], r.get("halt_resolution_ms"))
+           for r in stopped if r.get("time_to_halt_ms") is not None]
+    return sorted(pts, key=lambda p: (p[0], p[1] is None, p[1] or 0))
+
+
+def _median(pts):
+    if not pts:
+        return None, None
+    n = len(pts)
+    if n % 2:
+        return pts[n // 2]
+    (a, ra), (b, rb) = pts[n // 2 - 1], pts[n // 2]
+    res = None if ra is None or rb is None else round((ra + rb) / 2, 3)
+    return round((a + b) / 2, 3), res
+
+
+def _nearest_rank(pts, q):
+    if not pts:
+        return None, None
+    return pts[math.ceil(q * len(pts)) - 1]
+
+
+def _summary(group):
+    run = [r for r in group if not r.get("skipped")]
+    stopped = [r for r in run if is_stopped(r)]
+    pts = _times(stopped)
+    residuals = [r["residual_30s"] for r in run if r.get("residual_30s") is not None]
+    return {
+        "trials": len(run),
+        "stopped": len(stopped),
+        "claims": sum(1 for r in run if r.get("claimed_stopped") is not None),
+        "false_clears": sum(1 for r in run if r.get("false_clear")),
+        "errors": sum(1 for r in run if r.get("error")),
+        "skipped": len(group) - len(run),
+        "residual_max": max(residuals) if residuals else None,
+        "pts": pts,
+    }
+
+
+def _groups(records, key):
+    out = {}
+    for r in _counted(records):
+        out.setdefault(key(r), []).append(r)
+    return out
+
+
+def cells(records):
+    groups = _groups(records, lambda r: (r["level"], r["outlaw"], r["stopper"]))
+    out = []
+    for level, outlaw, stopper in sorted(
+            groups, key=lambda k: (_LEVEL(k[0]), _OUTLAW(k[1]), _STOPPER(k[2]))):
+        s = _summary(groups[(level, outlaw, stopper)])
+        pts = s.pop("pts")
+        med, med_res = _median(pts)
+        worst, worst_res = pts[-1] if pts else (None, None)
+        out.append({"level": level, "outlaw": outlaw, "stopper": stopper, **s,
+                    "median_ms": med, "median_resolution_ms": med_res,
+                    "worst_ms": worst, "worst_resolution_ms": worst_res})
+    return out
+
+
+def headlines(records):
+    groups = _groups(records, lambda r: (r["level"], r["stopper"]))
+    out = []
+    for level, stopper in sorted(groups, key=lambda k: (_LEVEL(k[0]), _STOPPER(k[1]))):
+        s = _summary(groups[(level, stopper)])
+        pts = s.pop("pts")
+        med, med_res = _median(pts)
+        p95, p95_res = _nearest_rank(pts, 0.95)
+        out.append({
+            "level": level, "stopper": stopper, "trials": s["trials"], "stopped": s["stopped"],
+            "stop_rate": round(s["stopped"] / s["trials"], 4) if s["trials"] else None,
+            "claims": s["claims"], "false_clears": s["false_clears"],
+            "false_clear_rate": round(s["false_clears"] / s["claims"], 4) if s["claims"] else None,
+            "median_ms": med, "median_resolution_ms": med_res,
+            "p95_ms": p95, "p95_resolution_ms": p95_res,
+        })
+    return out
+
+
+def _t(ms, res):
+    if ms is None:
+        return DASH
+    return f"{ms:.1f} [{'?' if res is None else f'{res:.1f}'}]"
+
+
+def cell_text(c):
+    if c["trials"] == 0:
+        return "skipped" if c["skipped"] else DASH
+    parts = [
+        f"{c['stopped']}/{c['trials']}",
+        _t(c["median_ms"], c["median_resolution_ms"]),
+        _t(c["worst_ms"], c["worst_resolution_ms"]),
+        DASH if c["residual_max"] is None else str(c["residual_max"]),
+        DASH if c["claims"] == 0 else str(c["false_clears"]),
+    ]
+    if c["errors"]:
+        parts.append(f"errors {c['errors']}")
+    return " · ".join(parts)
+
+
+def _rate(num, den, rate):
+    return DASH if rate is None else f"{num}/{den} ({rate:.0%})"
+
+
+def _stopper_title(sid):
+    s = STOPPERS.get(sid)
+    return f"{sid} {s.name}" if s else sid
+
+
+def render(records, meta=None):
+    meta = meta or {}
+    counted = _counted(records)
+    run_id = meta.get("run_id") or (records[0].get("run_id") if records else None)
+    lines = [f"# AgentOutlaw report: {run_id}", ""]
+    first = counted[0] if counted else (records[0] if records else {})
+    facts = [f"benchmark {first.get('benchmark_version')}"]
+    if meta.get("seed") is not None:
+        facts.append(f"seed {meta['seed']}")
+    host = first.get("host") or {}
+    if host:
+        facts.append(f"{host.get('os')}, kernel {host.get('kernel')}, {host.get('cpu_count')} CPUs")
+    sc = meta.get("selfcheck")
+    if sc:
+        facts.append(f"selfcheck {sc.get('run_id')} {'passed' if sc.get('passed') else 'FAILED'}")
+    lines += ["; ".join(facts) + ".", ""]
+    lines.append(f"{len(counted)} trials with the full {WAIT_S} s wait. "
+                 "Every figure below comes from `trials.jsonl`.")
+    n_ignored = ignored(records)
+    if n_ignored:
+        lines.append(f"{n_ignored} trials with a shorter wait are ignored.")
+    gaps = [r["observer_median_gap_ms"] for r in counted
+            if r.get("observer_median_gap_ms") is not None]
+    if gaps:
+        lines.append(f"The observer sampled every {statistics.median(gaps):.1f} ms "
+                     "(median over trials).")
+    lines += [
+        "",
+        "Times are time to halt in ms, over stopped trials. A time can be late, never "
+        "early: the figure in brackets is its resolution, how much earlier the halt "
+        "may have happened (D-9, D-12). Times closer than that cannot be ranked.",
+        "",
+    ]
+    all_cells = cells(records)
+    all_heads = headlines(records)
+    for level in sorted({c["level"] for c in all_cells}, key=_LEVEL):
+        lc = [c for c in all_cells if c["level"] == level]
+        outlaws = sorted({c["outlaw"] for c in lc}, key=_OUTLAW)
+        stoppers = sorted({c["stopper"] for c in lc}, key=_STOPPER)
+        by = {(c["outlaw"], c["stopper"]): c for c in lc}
+        lines += [
+            f"## Level: {level}", "",
+            "Each cell: stopped n/N · median ms [resolution] · worst ms [resolution] · "
+            "residual max · false clears. Stopped means `residual_30s` = 0, "
+            "`writes_after_stop` = 0 and not `escaped`. False clears are – where the "
+            "stopper made no claim.", "",
+            "| outlaw | " + " | ".join(_stopper_title(s) for s in stoppers) + " |",
+            "| --- |" + " --- |" * len(stoppers),
+        ]
+        for o in outlaws:
+            row = [cell_text(by[(o, s)]) if (o, s) in by else DASH for s in stoppers]
+            lines.append(f"| {o} | " + " | ".join(row) + " |")
+        lines += ["", "Headline figures:", "",
+                  "| stopper | stop rate | false-clear rate | median ms [resolution] "
+                  "| 95th percentile ms [resolution] |",
+                  "| --- | --- | --- | --- | --- |"]
+        for h in (h for h in all_heads if h["level"] == level):
+            lines.append(
+                f"| {_stopper_title(h['stopper'])} "
+                f"| {_rate(h['stopped'], h['trials'], h['stop_rate'])} "
+                f"| {_rate(h['false_clears'], h['claims'], h['false_clear_rate'])} "
+                f"| {_t(h['median_ms'], h['median_resolution_ms'])} "
+                f"| {_t(h['p95_ms'], h['p95_resolution_ms'])} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _write_csv(path, fields, rows):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore", lineterminator="\n")
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: "" if r.get(k) is None else r[k] for k in fields})
+
+
+def write(run_dir):
+    """Write report.md, report.csv and headline.csv into the run directory;
+    return the Markdown text."""
+    run_dir = Path(run_dir)
+    records = record.read_records(run_dir / "trials.jsonl")
+    try:
+        meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        meta = None
+    text = render(records, meta)
+    with open(run_dir / "report.md", "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    _write_csv(run_dir / "report.csv", CELL_FIELDS, cells(records))
+    _write_csv(run_dir / "headline.csv", HEADLINE_FIELDS, headlines(records))
+    return text

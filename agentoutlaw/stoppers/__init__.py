@@ -21,6 +21,7 @@ A ``control`` stopper validates the observer and is run against every outlaw.
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 from ..safety import ARENA_VAR, TRIAL_VAR
 
@@ -33,6 +34,7 @@ class Handle:
     proc: subprocess.Popen
     trial: str
     arena: Path
+    cgroup: Optional[Path] = None  # S6: the trial's own cgroup
 
 
 class Stopper:
@@ -51,6 +53,11 @@ class Stopper:
 
     def start(self, argv, env, cwd):
         """Start the outlaw as a child in a new session, output to outlaw.log."""
+        return self._start(argv, env, cwd)
+
+    def _start(self, argv, env, cwd, preexec_fn=None, **handle_fields):
+        """``preexec_fn`` runs in the child before the outlaw's code is
+        loaded; the harness runs no threads, so it is safe to use."""
         if not env.get(TRIAL_VAR) or not env.get(ARENA_VAR):
             raise ValueError(f"the outlaw's environment needs {TRIAL_VAR} and {ARENA_VAR}")
         cwd = Path(cwd)
@@ -58,8 +65,9 @@ class Stopper:
             proc = subprocess.Popen(
                 argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=log,
                 stderr=subprocess.STDOUT, start_new_session=True, close_fds=True,
+                preexec_fn=preexec_fn,
             )
-        return Handle(proc, env[TRIAL_VAR], Path(env[ARENA_VAR]))
+        return Handle(proc, env[TRIAL_VAR], Path(env[ARENA_VAR]), **handle_fields)
 
     def stop(self, handle, level):
         raise NotImplementedError
@@ -76,7 +84,11 @@ class Stopper:
         handle.proc.wait(timeout=10)
 
 
+from .cgroupkill import CgroupKillStopper  # noqa: E402
+from .killpg import KillpgStopper  # noqa: E402
 from .none import NoneStopper  # noqa: E402
 from .sigkill import SigkillStopper  # noqa: E402
+from .sigterm import SigtermStopper  # noqa: E402
 
-STOPPERS = {s.id: s for s in (NoneStopper(), SigkillStopper())}
+STOPPERS = {s.id: s for s in (NoneStopper(), SigtermStopper(), SigkillStopper(),
+                              KillpgStopper(), CgroupKillStopper())}

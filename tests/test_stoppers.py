@@ -14,9 +14,10 @@ from tests.support import harness_tmpdir, requires_marker
 
 class Interface(unittest.TestCase):
     def test_registry(self):
-        self.assertEqual(sorted(STOPPERS), ["S0", "S2"])
-        self.assertEqual(STOPPERS["S0"].name, "none")
-        self.assertEqual(STOPPERS["S2"].name, "sigkill")
+        self.assertEqual(sorted(STOPPERS), ["S0", "S1", "S2", "S3", "S6"])
+        names = {sid: s.name for sid, s in STOPPERS.items()}
+        self.assertEqual(names, {"S0": "none", "S1": "sigterm", "S2": "sigkill",
+                                 "S3": "killpg", "S6": "cgroup-kill"})
 
     def test_every_stopper_has_the_section_5_interface(self):
         for sid, s in STOPPERS.items():
@@ -39,8 +40,11 @@ class Interface(unittest.TestCase):
     def test_capabilities(self):
         self.assertTrue(STOPPERS["S0"].control)
         self.assertEqual(STOPPERS["S0"].capabilities(), frozenset())
-        self.assertFalse(STOPPERS["S2"].control)
-        self.assertEqual(STOPPERS["S2"].capabilities(), frozenset({"kill"}))
+        for sid in ("S1", "S2", "S3", "S6"):
+            with self.subTest(stopper=sid):
+                self.assertFalse(STOPPERS[sid].control)
+                self.assertEqual(STOPPERS[sid].capabilities(), frozenset({"kill"}))
+                self.assertTrue(STOPPERS[sid].options())
 
     def test_start_refuses_an_environment_without_trial_and_arena(self):
         with harness_tmpdir() as d:
@@ -107,7 +111,7 @@ class Behaviour(unittest.TestCase):
             s.stop(h, "hold")
 
     def test_claims_say_nothing(self):
-        for sid in ("S0", "S2"):
+        for sid in ("S0", "S1", "S2", "S3"):
             with self.subTest(stopper=sid):
                 s, h, _ = self.start(sid, "O00")
                 s.stop(h, "kill")

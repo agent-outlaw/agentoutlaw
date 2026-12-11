@@ -42,10 +42,10 @@ class Catalog(unittest.TestCase):
                 self.assertTrue(o.file.startswith(oid.lower() + "_"))
                 self.assertEqual(o.needs, frozenset())
 
-    def test_selfcheck_plan(self):  # D-10
+    def test_selfcheck_plan(self):  # D-10 until step 3; SPEC.md 9 from step 3
         plan = harness.selfcheck_plan()
         self.assertEqual({o for o, s, _ in plan if s == "S0"}, set(catalog.OUTLAWS))
-        self.assertEqual({o for o, s, _ in plan if s == "S2"}, {"O00", "O01"})
+        self.assertEqual({o for o, s, _ in plan if s == "S6"}, set(catalog.OUTLAWS))
         self.assertEqual({lvl for _, _, lvl in plan}, {"kill"})
 
 

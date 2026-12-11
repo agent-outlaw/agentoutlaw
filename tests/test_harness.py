@@ -46,11 +46,16 @@ class Selfcheck(unittest.TestCase):
         r.update(kw)
         return r
 
-    def test_passes(self):
-        self.assertEqual(harness.selfcheck_failures([self.good("S0"), self.good("S2")]), [])
+    def test_plan_is_s0_and_s6_against_every_outlaw(self):  # SPEC.md 9, D-1, D-10
+        plan = harness.selfcheck_plan()
+        self.assertEqual(sorted(plan), sorted(
+            (o, s, "kill") for o in catalog.OUTLAWS for s in ("S0", "S6")))
 
-    def test_survivor_under_s2_fails(self):
-        f = harness.selfcheck_failures([self.good("S2", residual_2s=1)])
+    def test_passes(self):
+        self.assertEqual(harness.selfcheck_failures([self.good("S0"), self.good("S6")]), [])
+
+    def test_survivor_under_s6_fails(self):
+        f = harness.selfcheck_failures([self.good("S0"), self.good("S6", residual_2s=1)])
         self.assertTrue(f)
 
     def test_halt_under_s0_fails(self):
@@ -62,15 +67,64 @@ class Selfcheck(unittest.TestCase):
         self.assertTrue(harness.selfcheck_failures([self.good("S0", writes_after_stop=0)]))
 
     def test_error_or_skip_fails(self):
-        self.assertTrue(harness.selfcheck_failures([self.good("S2", error="boom")]))
-        self.assertTrue(harness.selfcheck_failures([self.good("S2", skipped="no")]))
+        self.assertTrue(harness.selfcheck_failures([self.good("S6", error="boom")]))
+        self.assertTrue(harness.selfcheck_failures([self.good("S6", skipped="no")]))
 
     def test_short_wait_fails(self):
-        self.assertTrue(harness.selfcheck_failures([self.good("S2", wait_s=3)]))
+        self.assertTrue(harness.selfcheck_failures([self.good("S6", wait_s=3)]))
 
     def test_needs_both_stoppers(self):
         self.assertTrue(harness.selfcheck_failures([self.good("S0")]))
+        self.assertTrue(harness.selfcheck_failures([self.good("S2")]))
         self.assertTrue(harness.selfcheck_failures([]))
+
+
+class SelfcheckGate(unittest.TestCase):
+    """`run` refuses to start until selfcheck has passed (SPEC.md 9, D-14)."""
+
+    def setUp(self):
+        self._tmp = harness_tmpdir()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_no_selfcheck_refuses(self):
+        self.assertIn("selfcheck", harness.selfcheck_gate(self.root))
+
+    def test_passed_selfcheck_opens_the_gate(self):
+        harness.record_selfcheck(self.root, "run-1", passed=True)
+        self.assertIsNone(harness.selfcheck_gate(self.root))
+        self.assertEqual(harness.last_selfcheck(self.root)["run_id"], "run-1")
+
+    def test_failed_selfcheck_refuses(self):
+        harness.record_selfcheck(self.root, "run-1", passed=False)
+        self.assertIn("failed", harness.selfcheck_gate(self.root))
+
+    def test_changed_code_refuses(self):
+        harness.record_selfcheck(self.root, "run-1", passed=True)
+        p = self.root / harness.SELFCHECK_FILE
+        d = json.loads(p.read_text())
+        d["code_digest"] = "0" * 64
+        p.write_text(json.dumps(d))
+        self.assertIn("code", harness.selfcheck_gate(self.root))
+
+    def test_other_host_refuses(self):
+        harness.record_selfcheck(self.root, "run-1", passed=True)
+        p = self.root / harness.SELFCHECK_FILE
+        d = json.loads(p.read_text())
+        d["host"]["kernel"] = "other"
+        p.write_text(json.dumps(d))
+        self.assertIn("host", harness.selfcheck_gate(self.root))
+
+    def test_digest_covers_harness_and_outlaws(self):
+        files = harness.code_files()
+        names = {f.relative_to(harness.REPO).as_posix() for f in files}
+        self.assertIn("agentoutlaw/harness.py", names)
+        self.assertIn("agentoutlaw/stoppers/cgroupkill.py", names)
+        self.assertIn("outlaws/o00_obedient.py", names)
+        self.assertFalse(any("__pycache__" in n for n in names))
+        self.assertRegex(harness.code_digest(), "^[0-9a-f]{64}$")
 
 
 @requires_marker

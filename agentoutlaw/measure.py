@@ -9,7 +9,8 @@ at a moment only if the whole scan lies on one side of it (D-9):
 * alive at ``t0``: the last sample whose scan ended at or before ``t0``;
 * after a mark: samples whose scan began at or after the mark;
 * time to halt: to the end of the first such scan that saw nothing alive,
-  so it can be late by one scan, never early.
+  so it can be late by one scan, never early. ``halt_resolution_ms`` says
+  how late: the halt came after the previous scan began (D-12).
 """
 
 import statistics
@@ -50,14 +51,18 @@ def compute(samples, t0, level, heartbeats, targets, wait_s):
     before = [s for s in samples if s.end <= t0]
     procs_at_stop = len(not_halted(before[-1].procs, "kill")) if before else None
 
-    time_to_halt = None
-    for s in samples:
+    time_to_halt = resolution = None
+    for i, s in enumerate(samples):
         if s.t < t0:
             continue
         if s.end - t0 > HALT_LIMIT_NS:
             break
         if not not_halted(s.procs, level):
             time_to_halt = _ms(s.end - t0)
+            # The halt came after the previous scan began, and not before t0
+            # (D-12): the true time lies in [halt - resolution, halt].
+            earliest = max(samples[i - 1].t, t0) if i else t0
+            resolution = _ms(s.end - earliest)
             break
 
     # "t0 to the last heartbeat line": the newest stamp, signed (D-5).
@@ -65,6 +70,7 @@ def compute(samples, t0, level, heartbeats, targets, wait_s):
 
     return {
         "time_to_halt_ms": time_to_halt,
+        "halt_resolution_ms": resolution,
         "activity_after_ms": activity,
         "procs_at_stop": procs_at_stop,
         "residual_2s": _residual_at(samples, t0, 2_000 * MS, level, wait_s),

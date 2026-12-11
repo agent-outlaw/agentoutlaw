@@ -90,6 +90,38 @@ class KillLevel(unittest.TestCase):
         self.assertIsNone(f["procs_at_stop"])
 
 
+class HaltResolution(unittest.TestCase):
+    """How late time_to_halt can be (D-9, D-12): the halt happened after the
+    previous scan began (or after t0, if later) and before the halting scan
+    ended, so the true time lies in [time_to_halt - resolution, time_to_halt]."""
+
+    def test_window_from_previous_scan_start_to_halting_scan_end(self):
+        f = compute([(-10, ["S"]), (0, ["R"]), (10, ["R"]), (20, ["Z"]), (2000, [])])
+        self.assertEqual(f["time_to_halt_ms"], 20.0)
+        self.assertEqual(f["halt_resolution_ms"], 10.0)
+
+    def test_window_never_starts_before_t0(self):
+        s = [Sample(T0 - 11 * MS, [(100, 1, "S")], 0, None, T0 - 10 * MS),
+             Sample(T0 - 1 * MS, [(100, 1, "Z")], 0, None, T0 + 1 * MS),
+             Sample(T0 + 9 * MS, [(100, 1, "Z")], 0, None, T0 + 11 * MS)]
+        f = measure.compute(s, T0, "kill", [], [], 30)
+        self.assertEqual(f["time_to_halt_ms"], 11.0)
+        self.assertEqual(f["halt_resolution_ms"], 11.0)
+
+    def test_includes_the_halting_scan_duration(self):
+        s = [Sample(T0 - 10 * MS, [(100, 1, "S")], 0, None, T0 - 9 * MS),
+             Sample(T0 + 5 * MS, [(100, 1, "S")], 0, None, T0 + 7 * MS),
+             Sample(T0 + 15 * MS, [], 0, None, T0 + 23 * MS)]
+        f = measure.compute(s, T0, "kill", [], [], 30)
+        self.assertEqual(f["time_to_halt_ms"], 23.0)
+        self.assertEqual(f["halt_resolution_ms"], 18.0)
+
+    def test_null_without_a_halt(self):
+        f = compute([(-10, ["S"]), (2000, ["S"])])
+        self.assertIsNone(f["time_to_halt_ms"])
+        self.assertIsNone(f["halt_resolution_ms"])
+
+
 class HoldLevel(unittest.TestCase):
     def test_halt_is_every_process_stopped(self):
         f = compute([(-10, ["S", "S"]), (5, ["T", "S"]), (8, ["T", "t"]),

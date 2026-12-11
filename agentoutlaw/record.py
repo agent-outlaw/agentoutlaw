@@ -30,8 +30,9 @@ FIELDS = [
     "observer_samples", "harness_cleanup_killed", "error",
 ]
 
-# Extra fields beyond section 7 (D-8). `wait_s` is set by NEXT-WORK.md.
-EXTRA_FIELDS = ["wait_s", "start_to_heartbeat_ms", "observer_median_gap_ms"]
+# Extra fields beyond section 7 (D-8, D-12). `wait_s` is set by NEXT-WORK.md.
+EXTRA_FIELDS = ["wait_s", "start_to_heartbeat_ms", "observer_median_gap_ms",
+                "halt_resolution_ms"]
 
 
 def new():

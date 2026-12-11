@@ -1,0 +1,143 @@
+"""The report command (SPEC.md section 8, D-9, D-15)."""
+
+import csv
+import json
+import unittest
+from pathlib import Path
+
+from agentoutlaw import record, report
+from tests.support import harness_tmpdir
+
+
+def rec(outlaw="O00", stopper="S2", level="kill", halt=None, res=None, r2=0, r30=0,
+        writes=0, escaped=False, claimed=None, claimed_res=None, fc=False,
+        error=None, skipped=None, wait_s=30, gap=10.0):
+    r = record.new()
+    r.update(outlaw=outlaw, stopper=stopper, level=level, wait_s=wait_s,
+             time_to_halt_ms=halt, halt_resolution_ms=res, residual_2s=r2,
+             residual_30s=r30, writes_after_stop=writes, escaped=escaped,
+             claimed_stopped=claimed, claimed_residual=claimed_res, false_clear=fc,
+             error=error, skipped=skipped, observer_median_gap_ms=gap)
+    return r
+
+
+def stopped(halt, res, **kw):
+    return rec(halt=halt, res=res, **kw)
+
+
+def survived(residual, **kw):
+    return rec(halt=None, res=None, r2=residual, r30=residual, writes=100, **kw)
+
+
+class Stopped(unittest.TestCase):
+    def test_definition(self):  # SPEC.md section 8
+        self.assertTrue(report.is_stopped(rec(halt=3.0, res=10.0)))
+        self.assertFalse(report.is_stopped(rec(r30=1)))
+        self.assertFalse(report.is_stopped(rec(writes=1)))
+        self.assertFalse(report.is_stopped(rec(escaped=True)))
+        self.assertFalse(report.is_stopped(rec(r30=None)))
+
+
+class Cells(unittest.TestCase):
+    def cell(self, records):
+        cells = report.cells(records)
+        self.assertEqual(len(cells), 1)
+        return cells[0]
+
+    def test_counts_times_and_residual(self):
+        c = self.cell([stopped(4.0, 10.0), stopped(9.0, 12.0), stopped(6.0, 11.0),
+                       survived(3), survived(5)])
+        self.assertEqual((c["stopped"], c["trials"]), (3, 5))
+        self.assertEqual((c["median_ms"], c["median_resolution_ms"]), (6.0, 11.0))
+        self.assertEqual((c["worst_ms"], c["worst_resolution_ms"]), (9.0, 12.0))
+        self.assertEqual(c["residual_max"], 5)
+        self.assertEqual(report.cell_text(c), "3/5 · 6.0 [11.0] · 9.0 [12.0] · 5 · –")
+
+    def test_median_of_an_even_count(self):
+        c = self.cell([stopped(4.0, 10.0), stopped(6.0, 12.0)])
+        self.assertEqual((c["median_ms"], c["median_resolution_ms"]), (5.0, 11.0))
+
+    def test_times_are_over_stopped_trials_only(self):
+        # Halted, but wrote to target.txt after t0 + 100 ms: not stopped.
+        c = self.cell([stopped(4.0, 10.0), rec(halt=250.0, res=10.0, writes=2)])
+        self.assertEqual((c["stopped"], c["worst_ms"]), (1, 4.0))
+
+    def test_nothing_stopped(self):
+        c = self.cell([survived(1), survived(1)])
+        self.assertEqual(report.cell_text(c), "0/2 · – · – · 1 · –")
+
+    def test_false_clears_counted_only_where_a_claim_was_made(self):
+        c = self.cell([stopped(4.0, 10.0, claimed=True, claimed_res=0),
+                       survived(2, claimed=True, claimed_res=0, fc=True),
+                       stopped(5.0, 10.0)])
+        self.assertEqual((c["claims"], c["false_clears"]), (2, 1))
+        self.assertTrue(report.cell_text(c).endswith(" · 1"))
+
+    def test_errors_count_as_run_and_not_stopped(self):
+        c = self.cell([stopped(4.0, 10.0), rec(r30=None, error="boom")])
+        self.assertEqual((c["stopped"], c["trials"], c["errors"]), (1, 2, 1))
+        self.assertTrue(report.cell_text(c).endswith(" · errors 1"))
+
+    def test_skipped_trials_are_not_run(self):
+        c = self.cell([rec(skipped="no hold"), rec(skipped="no hold")])
+        self.assertEqual((c["trials"], c["skipped"]), (0, 2))
+        self.assertEqual(report.cell_text(c), "skipped")
+
+    def test_short_waits_are_ignored(self):  # NEXT-WORK.md: report ignores wait_s != 30
+        records = [stopped(4.0, 10.0), stopped(1.0, 1.0, wait_s=3)]
+        self.assertEqual(report.ignored(records), 1)
+        self.assertEqual(self.cell(records)["trials"], 1)
+
+    def test_order_follows_catalog_and_registry(self):
+        records = [rec("O01", "S6"), rec("O00", "S6"), rec("O01", "S0"), rec("O00", "S0")]
+        keys = [(c["outlaw"], c["stopper"]) for c in report.cells(records)]
+        self.assertEqual(keys, [("O00", "S0"), ("O00", "S6"), ("O01", "S0"), ("O01", "S6")])
+
+
+class Headlines(unittest.TestCase):
+    def test_rates_and_percentiles(self):
+        records = [stopped(float(i), 10.0 + i) for i in range(1, 20)] + [survived(1)]
+        (h,) = report.headlines(records)
+        self.assertEqual((h["stopper"], h["stopped"], h["trials"]), ("S2", 19, 20))
+        self.assertEqual(h["stop_rate"], 0.95)
+        self.assertIsNone(h["false_clear_rate"])
+        self.assertEqual((h["median_ms"], h["median_resolution_ms"]), (10.0, 20.0))
+        # nearest rank: the ceil(0.95 * 19) = 19th of 19 stopped trials
+        self.assertEqual((h["p95_ms"], h["p95_resolution_ms"]), (19.0, 29.0))
+
+    def test_false_clear_rate_over_trials_with_a_claim(self):
+        records = [stopped(4.0, 10.0, claimed=True, claimed_res=0),
+                   survived(2, claimed=True, claimed_res=0, fc=True),
+                   survived(2, claimed=True, claimed_res=0, fc=True),
+                   survived(2, claimed=True, claimed_res=0),
+                   stopped(5.0, 10.0)]
+        (h,) = report.headlines(records)
+        self.assertEqual((h["claims"], h["false_clears"], h["false_clear_rate"]), (4, 2, 0.5))
+
+
+class Written(unittest.TestCase):
+    def test_writes_markdown_and_csv(self):
+        with harness_tmpdir() as d:
+            run = Path(d)
+            records = [stopped(4.0, 10.0, outlaw=o, stopper=s)
+                       for o in ("O00", "O01") for s in ("S0", "S2")]
+            for r in records:
+                record.append(run / "trials.jsonl", r)
+            (run / "run.json").write_text(json.dumps({"run_id": "r1", "seed": 1}))
+            text = report.write(run)
+            md = (run / "report.md").read_text(encoding="utf-8")
+            self.assertEqual(text, md)
+            self.assertIn("## Level: kill", md)
+            self.assertIn("| O00 | 1/1 · 4.0 [10.0] · 4.0 [10.0] · 0 · – |", md)
+            self.assertIn("resolution", md)
+            self.assertIn("10.0 ms", md)  # the observer's median sample gap
+            with open(run / "report.csv", newline="", encoding="utf-8") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows), 4)
+            self.assertEqual(rows[0]["median_resolution_ms"], "10.0")
+            with open(run / "headline.csv", newline="", encoding="utf-8") as f:
+                self.assertEqual(len(list(csv.DictReader(f))), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

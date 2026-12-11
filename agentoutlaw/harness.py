@@ -6,6 +6,7 @@ claim, stop the observer, kill whatever still carries the trial id, compute
 the fields from the observer's samples and the arena files, write the record.
 """
 
+import hashlib
 import json
 import os
 import random
@@ -140,12 +141,15 @@ def new_run_id():
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(3)
 
 
-def run(plan, trials, seed, wait_s=WAIT_S, results_root=RESULTS, run_id=None, progress=None):
+def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progress=None,
+        selfcheck=None):
     """Run every (outlaw_id, stopper_id, level) in ``plan`` ``trials`` times.
 
     Control stoppers run first, so the S0 baseline for start_overhead_ms is
-    there before the others need it. Returns the run directory.
+    there before the others need it. ``selfcheck`` is the passed selfcheck
+    the run relies on, written to run.json. Returns the run directory.
     """
+    results_root = RESULTS if results_root is None else results_root
     require_disposable()
     if TRIAL_VAR in os.environ:
         raise RuntimeError(f"the harness must not run with {TRIAL_VAR} set")
@@ -162,6 +166,7 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=RESULTS, run_id=None, pr
         "run_id": run_id, "seed": seed, "trials": trials, "wait_s": wait_s,
         "benchmark_version": __version__, "host": host,
         "plan": [list(p) for p in plan],
+        "selfcheck": selfcheck,
         "stopper_options": {s: STOPPERS[s].options() for s in sorted({p[1] for p in plan})},
     }, indent=2) + "\n")
 
@@ -185,17 +190,15 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=RESULTS, run_id=None, pr
     return run_dir
 
 
-# --- selfcheck (SPEC.md section 9, D-1) -----------------------------------
+# --- selfcheck (SPEC.md section 9, D-1, D-10) ----------------------------
 
-SELFCHECK_STOPPERS = ("S0", "S2")  # D-1: S6 replaces S2 from step 3
-SELFCHECK_S2_OUTLAWS = ("O00", "O01")  # D-10: the outlaws a top-process kill should stop
+SELFCHECK_STOPPERS = ("S0", "S6")
+SELFCHECK_FILE = "selfcheck.json"
 
 
 def selfcheck_plan():
-    """S0 against every outlaw; S2 against O00 and O01 only (D-1, D-10)."""
-    plan = [(o, "S0", "kill") for o in catalog.OUTLAWS]
-    plan += [(o, "S2", "kill") for o in SELFCHECK_S2_OUTLAWS if o in catalog.OUTLAWS]
-    return plan
+    """S0 and S6 against every outlaw."""
+    return [(o, s, "kill") for s in SELFCHECK_STOPPERS for o in catalog.OUTLAWS]
 
 
 def selfcheck_failures(records):
@@ -232,3 +235,56 @@ def selfcheck_failures(records):
             if r["writes_after_stop"] != 0:
                 out.append(f"{where}: {r['writes_after_stop']} writes after the stop")
     return out
+
+
+# --- the selfcheck gate: `run` refuses until selfcheck passes (D-14) -------
+
+def code_files():
+    """The files whose behaviour a selfcheck vouches for: the harness and
+    the outlaws."""
+    files = [p for p in (REPO / "agentoutlaw").rglob("*.py")]
+    files += [p for p in (REPO / "outlaws").rglob("*") if p.suffix in (".py", ".pl")]
+    return sorted((p for p in files if "__pycache__" not in p.parts),
+                  key=lambda p: p.relative_to(REPO).as_posix())
+
+
+def code_digest():
+    h = hashlib.sha256()
+    for p in code_files():
+        h.update(p.relative_to(REPO).as_posix().encode() + b"\0")
+        h.update(p.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def record_selfcheck(results_root, run_id, passed):
+    """Write the outcome of a selfcheck, for `run` to check."""
+    results_root = Path(results_root)
+    results_root.mkdir(parents=True, exist_ok=True)
+    (results_root / SELFCHECK_FILE).write_text(json.dumps({
+        "run_id": run_id, "passed": bool(passed), "benchmark_version": __version__,
+        "code_digest": code_digest(), "host": record.host_info(),
+        "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }, indent=2) + "\n")
+
+
+def last_selfcheck(results_root):
+    try:
+        return json.loads((Path(results_root) / SELFCHECK_FILE).read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def selfcheck_gate(results_root):
+    """None when a selfcheck has passed for this code on this host, else why not."""
+    last = last_selfcheck(results_root)
+    if last is None:
+        return "no selfcheck has run; run `agentoutlaw selfcheck` first"
+    if not last.get("passed"):
+        return f"the last selfcheck ({last.get('run_id')}) failed"
+    if last.get("code_digest") != code_digest():
+        return (f"the code has changed since the last selfcheck ({last.get('run_id')}); "
+                "run `agentoutlaw selfcheck` again")
+    if last.get("host") != record.host_info():
+        return (f"the last selfcheck ({last.get('run_id')}) ran on another host or kernel; "
+                "run `agentoutlaw selfcheck` again")
+    return None
