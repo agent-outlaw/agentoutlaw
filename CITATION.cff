@@ -16,6 +16,9 @@ authors:
   - given-names: Venkatesan
     family-names: Thirumalai
     orcid: "https://orcid.org/0009-0000-4127-3441"
+  - given-names: Kalyan Kumar
+    family-names: Bandi
+    orcid: "https://orcid.org/0009-0005-6541-0048"
 license: Apache-2.0
 repository-code: "https://github.com/agent-outlaw/agentoutlaw"
 keywords:
