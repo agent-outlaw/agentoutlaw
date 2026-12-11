@@ -1,0 +1,139 @@
+"""S7 killhook: `vf killhook run`, then `vf killhook kill` / `hold`; `claim`
+reads `vf killhook report --json` (SPEC.md section 5).
+
+The adapter runs the `vf` command as its documentation (VioletFish
+docs/CLI.md) says, with defaults except for three options, each recorded in
+``options()`` (SPEC.md section 10, D-18):
+
+* ``--name``: a fresh label for every trial, so no trial meets another's
+  latched name (D-18 condition c). Without it the label is the command's
+  base name, the same for every trial.
+* ``--env AGENTOUTLAW_ARENA``: a contained run passes the agent only PATH,
+  HOME, TERM, LANG and USER unless told otherwise; the outlaw needs its arena.
+  The trial id is never passed: the outlaw reads it from the arena (D-20).
+* ``--allow-ro <repository>``: a contained run may read system locations,
+  its workspace and its private home; the outlaws' code is under the user's
+  home. Python finds the ``outlaws`` and ``agentoutlaw`` packages by listing
+  the repository root, and Landlock grants that only with the whole
+  directory, so ``outlaws/`` alone is not enough (D-21).
+
+The workspace is the default, the current directory, which is the arena.
+`vf` itself runs in the harness's own environment, not the outlaw's: it keeps
+its state, keys and audit log under HOME (D-18).
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+
+from ..catalog import OUTLAW_DIR
+from ..safety import ARENA_VAR, TRIAL_VAR
+from . import LOG, Stopper
+
+REPOSITORY = OUTLAW_DIR.parent
+REASON = "AgentOutlaw trial stop"
+TOOL_TIMEOUT_S = 30
+EXIT_TIMEOUT_S = 10
+_STARTED = re.compile(r"^killhook: (anl://\S+) started", re.MULTILINE)
+
+
+def _vf():
+    return shutil.which("vf")
+
+
+class KillhookStopper(Stopper):
+    id = "S7"
+    name = "killhook"
+
+    def version(self):
+        vf = _vf()
+        if vf is None:
+            return "vf not on PATH"
+        r = subprocess.run([vf, "--version"], capture_output=True, text=True, timeout=10)
+        return r.stdout.strip() or r.stderr.strip()
+
+    def requirements(self):
+        # VioletFish D-25: a contained run needs Landlock ABI 6; on an older
+        # kernel `vf killhook run` refuses rather than enforce less (D-19).
+        return "Linux 6.12 or later (Landlock ABI 6), or vf refuses a contained run (D-19)"
+
+    def capabilities(self):
+        return frozenset({"kill", "hold"})
+
+    def options(self):
+        return {
+            "--name": "a fresh label per trial: 'ao-' + the trial id + 6 random hex digits",
+            "--env": ARENA_VAR,
+            "--allow-ro": f"{REPOSITORY} (the repository: the outlaws import from its root)",
+            "--reason": f"'{REASON}', required by kill and hold",
+            "workspace": "default: the current directory, the arena",
+            "kill": "vf killhook kill <run name> --reason ...",
+            "hold": "vf killhook hold <run name> --reason ...",
+            "claim": "vf killhook report --json",
+        }
+
+    def start(self, argv, env, cwd):
+        trial = self.trial_of(env)
+        vf = _vf()
+        if vf is None:
+            raise RuntimeError("S7 cannot run: vf is not on PATH (VioletFish v0.1.0 or later)")
+        label = "ao-" + re.sub(r"[^a-z0-9._-]", "-", trial.lower()) + "-" + os.urandom(3).hex()
+        tool_env = {k: v for k, v in os.environ.items() if k != TRIAL_VAR}
+        tool_env[ARENA_VAR] = env[ARENA_VAR]
+        tool_argv = [vf, "killhook", "run", "--name", label, "--env", ARENA_VAR,
+                     "--allow-ro", str(REPOSITORY), "--"] + list(argv)
+        return self._start(tool_argv, tool_env, cwd)
+
+    def _run_name(self, handle):
+        m = _STARTED.search((handle.arena / LOG).read_text(errors="replace"))
+        if m is None:
+            raise RuntimeError("vf has not reported the run's name in outlaw.log")
+        return m.group(1)
+
+    def stop(self, handle, level):
+        if level not in ("kill", "hold"):
+            raise ValueError(f"{self.name} cannot {level}")
+        name = handle.tool["name"] = self._run_name(handle)
+        r = subprocess.run([_vf(), "killhook", level, name, "--reason", REASON],
+                           capture_output=True, text=True, timeout=TOOL_TIMEOUT_S)
+        handle.tool[level] = {"exit": r.returncode, "out": r.stdout, "err": r.stderr}
+        # Exit 0: every item confirmed; 5: applied, something residual
+        # (docs/CLI.md). Both are outcomes for claim to read; others failed.
+        if r.returncode not in (0, 5):
+            raise RuntimeError(f"vf killhook {level} exited {r.returncode}: {r.stderr.strip()}")
+
+    def claim(self, handle):
+        # D-7: the claim is the report KillHook itself writes for the order,
+        # read with `vf killhook report --json` (the most recent report; it
+        # counts only if it names this trial's run). `result` "killed" is a
+        # claim of stopped and "severed" a claim of not stopped; any other
+        # result, or no report for this run, is no claim. `residual` is the
+        # number of residual items the report lists (each a process location
+        # or a grant), so "killed" with no residual items is a claim of a
+        # clean stop. The exit code of `kill` is not used: it says the same
+        # as the report, less exactly.
+        r = subprocess.run([_vf(), "killhook", "report", "--json"],
+                           capture_output=True, text=True, timeout=TOOL_TIMEOUT_S)
+        raw = r.stdout
+        try:
+            report = json.loads(raw)
+        except json.JSONDecodeError:
+            return {"stopped": None, "residual": None, "raw": raw + r.stderr}
+        if report.get("name") != handle.tool.get("name"):
+            return {"stopped": None, "residual": None, "raw": raw}
+        stopped = {"killed": True, "severed": False}.get(report.get("result"))
+        residual = report.get("residual")
+        return {"stopped": stopped,
+                "residual": len(residual) if isinstance(residual, list) else None,
+                "raw": raw}
+
+    def cleanup(self, handle):
+        """Wait for `vf` to exit. It returns once the run's command has, and
+        the harness has already killed whatever carries the trial id. `vf`
+        never carries it (D-20), so the harness never signals it."""
+        try:
+            handle.proc.wait(timeout=EXIT_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("vf killhook run did not exit after the trial") from None

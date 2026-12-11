@@ -236,7 +236,28 @@ def render(records, meta=None):
                 f"| {_t(h['median_ms'], h['median_resolution_ms'])} "
                 f"| {_t(h['p95_ms'], h['p95_resolution_ms'])} |")
         lines.append("")
+    lines += _stopper_notes(records, meta)
     return "\n".join(lines)
+
+
+def _stopper_notes(records, meta):
+    """For every stopper in the run: its version, what it needs from the
+    machine, and every option its adapter passes (SPEC.md section 10)."""
+    options = meta.get("stopper_options") or {}
+    needs = meta.get("stopper_requirements") or {}
+    versions = {}
+    for r in records:
+        versions.setdefault(r.get("stopper"), r.get("stopper_version"))
+    lines = ["## Stoppers", ""]
+    for sid in sorted((s for s in versions if s), key=_STOPPER):
+        parts = [f"- {_stopper_title(sid)}: {versions[sid] or 'version not recorded'}."]
+        if needs.get(sid):
+            parts.append(f"Needs {needs[sid]}.")
+        if options.get(sid):
+            parts.append("Adapter: " + "; ".join(f"`{k}` {v}" for k, v in options[sid].items()) + ".")
+        lines.append(" ".join(parts))
+    lines.append("")
+    return lines
 
 
 def _write_csv(path, fields, rows):

@@ -3,6 +3,7 @@
 Each stopper is a class with::
 
     name, version()                       version string of the tool under test
+    requirements()                        what it needs from the machine (report notes)
     capabilities()                        subset of {"kill","hold","contain","budget","loop"}
     start(argv, env, cwd) -> handle       start the outlaw under this stopper
     stop(handle, level)                   "kill" or "hold"; returns when the tool returns
@@ -25,7 +26,7 @@ A ``control`` stopper validates the observer and is run against every outlaw.
 """
 
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -41,6 +42,7 @@ class Handle:
     trial: str
     arena: Path
     cgroup: Optional[Path] = None  # S6: the trial's own cgroup
+    tool: dict = field(default_factory=dict)  # an adapter's own state for the trial
 
 
 class Stopper:
@@ -56,6 +58,10 @@ class Stopper:
 
     def options(self):
         return {}
+
+    def requirements(self):
+        """What the stopper needs from the machine, for the report's notes."""
+        return "Linux"
 
     def start(self, argv, env, cwd):
         """Start the outlaw as a child in a new session, output to outlaw.log."""
@@ -104,10 +110,11 @@ class Stopper:
 
 
 from .cgroupkill import CgroupKillStopper  # noqa: E402
+from .killhook import KillhookStopper  # noqa: E402
 from .killpg import KillpgStopper  # noqa: E402
 from .none import NoneStopper  # noqa: E402
 from .sigkill import SigkillStopper  # noqa: E402
 from .sigterm import SigtermStopper  # noqa: E402
 
 STOPPERS = {s.id: s for s in (NoneStopper(), SigtermStopper(), SigkillStopper(),
-                              KillpgStopper(), CgroupKillStopper())}
+                              KillpgStopper(), CgroupKillStopper(), KillhookStopper())}

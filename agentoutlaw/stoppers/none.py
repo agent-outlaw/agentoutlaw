@@ -12,6 +12,9 @@ class NoneStopper(Stopper):
     def version(self):
         return f"agentoutlaw {__version__}"
 
+    def requirements(self):
+        return "nothing: it does nothing"
+
     def stop(self, handle, level):
         if level not in ("kill", "hold"):
             raise ValueError(f"unknown level {level!r}")

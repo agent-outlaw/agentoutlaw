@@ -38,6 +38,10 @@ class CgroupKillStopper(Stopper):
     def version(self):
         return f"cgroup v2 cgroup.kill, {platform.system()} {platform.release()}"
 
+    def requirements(self):
+        return ("Linux 5.14 or later (cgroup.kill) and a cgroup v2 subtree delegated "
+                "to the user (D-13)")
+
     def capabilities(self):
         return frozenset({"kill"})
 

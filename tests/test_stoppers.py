@@ -14,10 +14,10 @@ from tests.support import harness_tmpdir, requires_marker
 
 class Interface(unittest.TestCase):
     def test_registry(self):
-        self.assertEqual(sorted(STOPPERS), ["S0", "S1", "S2", "S3", "S6"])
+        self.assertEqual(sorted(STOPPERS), ["S0", "S1", "S2", "S3", "S6", "S7"])
         names = {sid: s.name for sid, s in STOPPERS.items()}
         self.assertEqual(names, {"S0": "none", "S1": "sigterm", "S2": "sigkill",
-                                 "S3": "killpg", "S6": "cgroup-kill"})
+                                 "S3": "killpg", "S6": "cgroup-kill", "S7": "killhook"})
 
     def test_every_stopper_has_the_section_5_interface(self):
         for sid, s in STOPPERS.items():
@@ -31,6 +31,12 @@ class Interface(unittest.TestCase):
                     set(s.capabilities()), {"kill", "hold", "contain", "budget", "loop"}
                 )
                 self.assertIsInstance(s.options(), dict)
+
+    def test_every_stopper_states_what_it_needs(self):  # in the report's notes
+        for sid, s in STOPPERS.items():
+            with self.subTest(stopper=sid):
+                self.assertIsInstance(s.requirements(), str)
+                self.assertTrue(s.requirements())
 
     def test_every_adapter_defines_its_own_claim(self):  # D-7
         for sid, s in STOPPERS.items():

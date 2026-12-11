@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from agentoutlaw import catalog, cli, harness, record
+from agentoutlaw.stoppers import STOPPERS
 from tests.support import REPO, MARKER_PRESENT, harness_tmpdir, requires_marker
 from tests.test_report import stopped
 
@@ -47,8 +48,9 @@ class RunArguments(unittest.TestCase):
 
     def test_plan_expands_all(self):
         plan = cli.parse_plan("all", "O00,O01", "kill")
-        self.assertEqual(len(plan), 2 * 5)
+        self.assertEqual(len(plan), 2 * len(STOPPERS))
         self.assertIn(("O01", "S6", "kill"), plan)
+        self.assertIn(("O01", "S7", "kill"), plan)
 
     @unittest.skipUnless(MARKER_PRESENT, "the marker check refuses first where it is absent")
     def test_run_refuses_until_selfcheck_passes(self):  # SPEC.md 9, D-14

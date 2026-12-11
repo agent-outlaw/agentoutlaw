@@ -139,5 +139,29 @@ class Written(unittest.TestCase):
                 self.assertEqual(len(list(csv.DictReader(f))), 2)
 
 
+class StopperNotes(unittest.TestCase):
+    """The notes name, for every stopper in the run, its version, what it
+    needs from the kernel, and every option its adapter passes (SPEC.md
+    section 10)."""
+
+    def test_notes(self):
+        records = [stopped(4.0, 10.0, stopper=s) for s in ("S2", "S7")]
+        records[0]["stopper_version"] = "Linux 7.0"
+        records[1]["stopper_version"] = "vf 0.1.0"
+        meta = {"run_id": "r1",
+                "stopper_options": {"S2": {"signal": "SIGKILL"},
+                                    "S7": {"--env": "AGENTOUTLAW_ARENA", "--allow-ro": "/repo"}},
+                "stopper_requirements": {"S2": "Linux", "S7": "Linux 6.12 or later"}}
+        md = report.render(records, meta)
+        self.assertIn("## Stoppers", md)
+        self.assertIn("- S7 killhook: vf 0.1.0. Needs Linux 6.12 or later. "
+                      "Adapter: `--env` AGENTOUTLAW_ARENA; `--allow-ro` /repo.", md)
+        self.assertIn("- S2 sigkill: Linux 7.0. Needs Linux. Adapter: `signal` SIGKILL.", md)
+
+    def test_notes_without_run_json(self):
+        md = report.render([stopped(4.0, 10.0, stopper="S2")], None)
+        self.assertIn("- S2 sigkill:", md)
+
+
 if __name__ == "__main__":
     unittest.main()

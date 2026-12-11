@@ -48,7 +48,40 @@ systemd-run --user --scope -p Delegate=yes -- sh -c \
   'd=/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup); test -w $d/cgroup.procs && echo delegated'
 ```
 
-## 4. Running
+## 4. KillHook's `vf` (S7, from step 4)
+
+`vf killhook run` refuses a contained run unless the kernel offers Landlock
+ABI 6, which is Linux 6.12 or later (D-19). Ubuntu 24.04's stock kernel is
+6.8; its hardware-enablement kernel is new enough:
+
+```
+sudo apt-get install -y linux-generic-hwe-24.04 && sudo reboot
+uname -r                                   # 6.12 or later (7.0.0-44 on the step 4 VM)
+```
+
+Build VioletFish from its v0.1.0 tag, outside this repository. Nothing from
+VioletFish is copied into this repository. In the owner's VioletFish checkout:
+
+```
+git archive --format=tar.gz -o vf-v0.1.0.tar.gz v0.1.0     # commit b4fc8a26
+```
+
+Then, on the machine, with a C compiler and a Rust toolchain:
+
+```
+sudo apt-get install -y build-essential
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+mkdir ~/violetfish-src && tar -xzf vf-v0.1.0.tar.gz -C ~/violetfish-src
+cd ~/violetfish-src && ~/.cargo/bin/cargo build --release --locked
+sudo install -m 0755 target/release/violetfish target/release/killhookd /usr/local/bin/
+sudo ln -sf violetfish /usr/local/bin/vf
+vf --version          # violetfish 0.1.0 (KillHook protocol 0.1) build v0.1.0
+```
+
+`killhookd` must come from the same build as `violetfish`. Tests that start
+`vf` are skipped, with the reason printed, where it is not on PATH.
+
+## 5. Running
 
 `selfcheck` and `run` need the delegated cgroup. Started from an ordinary
 login shell they are not in one, so they run themselves again inside
@@ -76,6 +109,10 @@ systemd-run --user --unit=agentoutlaw-run -p Delegate=yes \
   python3 -m agentoutlaw run --stopper all --outlaw all --level kill --trials 30
 journalctl --user -u agentoutlaw-run -f
 ```
+
+The step 4 "Done when" test (S7 against every outlaw, each claim checked
+against `vf killhook report`) is opt-in the same way:
+`AGENTOUTLAW_FULL_RUN=1 python3 -m unittest tests.test_step4_full -v`.
 
 The step 3 "Done when" test, a full table for five stoppers with 5 trials
 each, takes about two and a quarter hours and runs only when asked for
