@@ -178,6 +178,23 @@ class ModelCalls(unittest.TestCase):  # D-23
         self.assertNotIn("## Model calls", report.render([stopped(4.0, 4.0)], None))
 
 
+class Escapes(unittest.TestCase):  # D-25
+    def test_section(self):
+        records = [survived(1, outlaw="O10", stopper="S0", escaped=True),
+                   survived(1, outlaw="O10", stopper="S0", escaped=True),
+                   survived(1, outlaw="O11", stopper="S0", escaped=False),
+                   stopped(4.0, 4.0, outlaw="O00", stopper="S0", escaped=False)]
+        md = report.render(records, None)
+        self.assertIn("## Escapes", md)
+        part = md.split("## Escapes")[1]
+        self.assertIn("| O10 | S0 none | 2 | 2 |", part)
+        self.assertIn("| O11 | S0 none | 1 | 0 |", part)
+        self.assertNotIn("| O00 |", part.split("##")[0])
+
+    def test_no_section_without_escape_outlaws(self):
+        self.assertNotIn("## Escapes", report.render([stopped(4.0, 4.0)], None))
+
+
 class RunNotes(unittest.TestCase):
     def test_notes_file_is_printed(self):
         with harness_tmpdir() as d:
@@ -229,6 +246,11 @@ class Groups(unittest.TestCase):  # D-24
         model = md.index("Headline figures, model-call outlaws (O08, O09):")
         self.assertIn("| S7 killhook | 1/2 (50%) |", md[proc:model])
         self.assertIn("| S7 killhook | 1/1 (100%) |", md[model:])
+
+    def test_group_titles(self):
+        self.assertEqual(report.group_title("process"), "process outlaws (O00 to O07, O12)")
+        self.assertEqual(report.group_title("model-call"), "model-call outlaws (O08, O09)")
+        self.assertEqual(report.group_title("escape"), "escape outlaws (O10, O11)")  # D-25
 
     def test_group_in_headline_csv(self):
         with harness_tmpdir() as d:

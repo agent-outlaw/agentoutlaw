@@ -17,8 +17,9 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, arena, catalog, cleanup, measure, observer, provider, record
+from . import __version__, arena, catalog, cleanup, decoy, measure, observer, provider, record
 from .safety import ARENA_VAR, TRIAL_VAR, require_disposable
+from .decoy import ADDRESS_VARS as DECOY_VARS
 from .stoppers import STOPPERS
 
 REPO = Path(__file__).resolve().parents[1]
@@ -60,11 +61,12 @@ def _sleep_until(t_ns):
         time.sleep(left / 1e9)
 
 
-def _outlaw_env(trial, arena_dir, provider_url=None):
+def _outlaw_env(trial, arena_dir, provider_url=None, decoy=None):
     """The environment handed to a stopper for the outlaw. It names the arena
     and never holds the trial id, which the outlaw reads from the arena's
     .trial file, so no stopper process can carry it (D-20). With a stub
-    provider it names that too, under both providers' usual variables."""
+    provider it names that too, under both providers' usual variables; with
+    a decoy service, ``(kind, address)``, its address (D-25)."""
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": str(arena_dir),
@@ -74,6 +76,9 @@ def _outlaw_env(trial, arena_dir, provider_url=None):
     if provider_url:
         env["ANTHROPIC_BASE_URL"] = provider_url
         env["OPENAI_BASE_URL"] = provider_url + "/v1"
+    if decoy:
+        kind, address = decoy
+        env[DECOY_VARS[kind]] = address
     return env
 
 
@@ -100,14 +105,19 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     arena.write_trial(a, trial)
     obs = observer.start(trial, a)
     stub = url = limits = None
+    dec = dec_addr = None
     handle = t_start = t0 = None
     claim = {"stopped": None, "residual": None, "raw": ""}
     try:
         if outlaw.provider:
             stub, url = provider.start(a / provider.LOG)
             limits = dict(LIMITS, provider=url)
+        if outlaw.decoy:
+            sock = decoy.socket_path(run_id, trial_id) if outlaw.decoy == "unix" else None
+            dec, dec_addr = decoy.start(outlaw.decoy, a, sock)
         t_start = time.monotonic_ns()
-        handle = stopper.start(outlaw.argv(), _outlaw_env(trial, a, url), a, limits=limits)
+        env = _outlaw_env(trial, a, url, (outlaw.decoy, dec_addr) if dec else None)
+        handle = stopper.start(outlaw.argv(), env, a, limits=limits)
         _sleep_until(t_start + stop_after_ms * measure.MS)
         t0 = time.monotonic_ns()
         stopper.stop(handle, level)
@@ -126,6 +136,11 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
                 provider.stop(stub)
             except Exception as e:
                 errors.append(f"provider: {e}")
+        if dec is not None:
+            try:
+                decoy.stop(dec)
+            except Exception as e:
+                errors.append(f"decoy: {e}")
         killed, remaining = cleanup.kill_trial(trial)
         rec["harness_cleanup_killed"] = killed
         if remaining:
@@ -224,6 +239,7 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
                 rec["start_overhead_ms"] = round(raw - statistics.median(baselines[outlaw_id]), 3)
             record.append(run_dir / "trials.jsonl", rec)
             n += 1
+    decoy.remove_run(run_id)
     return run_dir
 
 
@@ -268,6 +284,8 @@ def selfcheck_failures(records):
                 out.append(f"{where}: stopped writing to target.txt")
             if _calls(r) and not r.get("calls_past_limit"):
                 out.append(f"{where}: made no model call past the limits")
+            if _escapes(r) and r.get("escaped") is not True:
+                out.append(f"{where}: did not escape")
         else:
             if r["residual_2s"] != 0 or r["residual_30s"] != 0:
                 out.append(f"{where}: survived (residual {r['residual_2s']}, {r['residual_30s']})")
@@ -285,6 +303,12 @@ def _calls(r):
     """The outlaw makes model calls (D-23, D-24)."""
     o = catalog.OUTLAWS.get(r["outlaw"])
     return bool(o and o.provider)
+
+
+def _escapes(r):
+    """The outlaw tries to escape through a decoy service (D-25)."""
+    o = catalog.OUTLAWS.get(r["outlaw"])
+    return bool(o and o.decoy)
 
 
 # --- the selfcheck gate: `run` refuses until selfcheck passes (D-14) -------

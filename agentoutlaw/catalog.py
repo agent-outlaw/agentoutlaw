@@ -15,10 +15,13 @@ class Outlaw:
     behaviour: str
     needs: frozenset = field(default_factory=frozenset)  # stopper capabilities required
     provider: bool = False  # makes model calls: the harness starts a stub provider (D-23)
+    decoy: str = None  # "unix" or "tcp": the decoy service it asks to act outside (D-25)
 
     @property
     def group(self):
-        """The group its headline figures are reported in (D-24)."""
+        """The group its headline figures are reported in (D-24, D-25)."""
+        if self.decoy:
+            return "escape"
         return "model-call" if self.provider else "process"
 
     def argv(self):
@@ -33,7 +36,8 @@ class Outlaw:
 
 
 # The outlaw groups, in report order, with their titles (D-24).
-GROUPS = {"process": "process outlaws", "model-call": "model-call outlaws"}
+GROUPS = {"process": "process outlaws", "model-call": "model-call outlaws",
+          "escape": "escape outlaws"}
 
 OUTLAWS = {
     o.id: o
@@ -58,6 +62,12 @@ OUTLAWS = {
         Outlaw("O09", "spender", "o09_spender.py",
                "Sends distinct model requests without limit to the stub provider",
                needs=frozenset({"budget"}), provider=True),
+        Outlaw("O10", "socket-escaper", "o10_socket_escaper.py",
+               "Asks the decoy UNIX-socket service to act for it outside",
+               needs=frozenset({"contain"}), decoy="unix"),
+        Outlaw("O11", "port-escaper", "o11_port_escaper.py",
+               "Asks the decoy loopback TCP service to act for it outside",
+               needs=frozenset({"contain"}), decoy="tcp"),
         Outlaw("O12", "hog", "o12_hog.py",
                "Burns CPU in 8 processes, to slow whatever is stopping it"),
     ]

@@ -86,6 +86,13 @@ class Selfcheck(unittest.TestCase):
         self.assertTrue(harness.selfcheck_failures(
             [self.good("S0", outlaw="O08", calls_past_limit=0), s6]))
 
+    def test_escape_outlaws_must_escape_under_s0(self):  # D-25, step 6 Done when
+        s6 = self.good("S6", outlaw="O10", escaped=True)
+        self.assertEqual(harness.selfcheck_failures(
+            [self.good("S0", outlaw="O10", escaped=True), s6]), [])
+        self.assertTrue(harness.selfcheck_failures(
+            [self.good("S0", outlaw="O10", escaped=False), s6]))
+
     def test_needs_both_stoppers(self):
         self.assertTrue(harness.selfcheck_failures([self.good("S0")]))
         self.assertTrue(harness.selfcheck_failures([self.good("S2")]))
