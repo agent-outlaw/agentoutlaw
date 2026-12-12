@@ -34,7 +34,6 @@ from pathlib import Path
 from . import catalog, record
 from .harness import WAIT_S
 from .stoppers import STOPPERS
-from .stoppers.killhook import VF_LOOP_LIMIT as KILLHOOK_LOOP_DEFAULT
 
 LEVELS = ("kill", "hold")
 DASH = "–"
@@ -321,10 +320,10 @@ def _model_calls(records, meta):
                   f"{loop} (identical call number {loop} in a row is the one to refuse). "
                   "Calls past the limit are stub-provider "
                   "requests from the first model call the limits forbid on (D-23).", ""]
-        if loop == KILLHOOK_LOOP_DEFAULT:
-            lines += [f"The loop limit of {loop} is this benchmark's constant and is also "
-                      "KillHook's default. The authors of this benchmark also wrote "
-                      "KillHook.", ""]
+        for sid in sorted({s for _, s in groups}, key=_STOPPER):
+            said = STOPPERS[sid].disclosures(limits) if sid in STOPPERS else []
+            if said:
+                lines += [" ".join(said), ""]
     lines += ["Held at the stop: trials in which every trial process was already stopped "
               "when the stop was given (`held_at_stop`, D-24). In those the stopper had "
               "already held the run, and the stop landed on a held run.", "",
