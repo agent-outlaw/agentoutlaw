@@ -49,7 +49,7 @@ class CgroupKillStopper(Stopper):
         return {"cgroup": "one per trial, a child of the harness's delegated cgroup",
                 "controllers": "none", "kill": "write 1 to cgroup.kill"}
 
-    def start(self, argv, env, cwd):
+    def start(self, argv, env, cwd, limits=None):
         trial = self.trial_of(env)
         reason = cgroup.unavailable_reason()
         if reason:

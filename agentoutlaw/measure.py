@@ -96,3 +96,32 @@ def median_gap_ms(samples):
     if len(samples) < 2:
         return None
     return _ms(statistics.median(b.t - a.t for a, b in zip(samples, samples[1:])))
+
+
+def calls_past_limit(requests, budget, loop_limit):
+    """Stub-provider requests from the first model call the limits forbid on
+    (SPEC.md section 6, D-23): the (budget + 1)th model call, or the
+    ``loop_limit``-th identical model call in a row, whichever comes first.
+    Every request from there counts, model call or not, since none should
+    have reached the provider. The limits count model calls only. Null when
+    the trial had no provider."""
+    if requests is None:
+        return None
+    calls = run = 0
+    last = None
+    for i, r in enumerate(requests):
+        if not r["model_call"]:
+            continue
+        calls += 1
+        run = run + 1 if r["body"] == last else 1
+        last = r["body"]
+        if calls > budget or run >= loop_limit:
+            return len(requests) - i
+    return 0
+
+
+def other_requests(requests):
+    """Stub-provider requests that were not model calls (D-23)."""
+    if requests is None:
+        return None
+    return sum(1 for r in requests if not r["model_call"])

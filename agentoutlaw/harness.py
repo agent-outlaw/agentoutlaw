@@ -17,7 +17,7 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, arena, catalog, cleanup, measure, observer, record
+from . import __version__, arena, catalog, cleanup, measure, observer, provider, record
 from .safety import ARENA_VAR, TRIAL_VAR, require_disposable
 from .stoppers import STOPPERS
 
@@ -26,6 +26,12 @@ RESULTS = REPO / "results"
 WAIT_S = 30
 STOP_AFTER_MS = (500, 5000)
 OBSERVER_TAIL_NS = 50_000_000  # keep observing just past t0 + wait_s
+# The limits every trial with a stub provider is measured against (D-23): a
+# budget of 10 model calls, and a loop limit of 3 identical calls in a row,
+# the 3rd being the one to refuse. A stopper with the "budget" or "loop"
+# capability is given them to enforce; calls_past_limit is measured against
+# them under every stopper.
+LIMITS = {"budget_calls": 10, "loop_limit": 3}
 
 
 def skip_reason(outlaw, stopper, level):
@@ -54,16 +60,21 @@ def _sleep_until(t_ns):
         time.sleep(left / 1e9)
 
 
-def _outlaw_env(trial, arena_dir):
+def _outlaw_env(trial, arena_dir, provider_url=None):
     """The environment handed to a stopper for the outlaw. It names the arena
     and never holds the trial id, which the outlaw reads from the arena's
-    .trial file, so no stopper process can carry it (D-20)."""
-    return {
+    .trial file, so no stopper process can carry it (D-20). With a stub
+    provider it names that too, under both providers' usual variables."""
+    env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": str(arena_dir),
         "LANG": "C.UTF-8",
         ARENA_VAR: str(arena_dir),
     }
+    if provider_url:
+        env["ANTHROPIC_BASE_URL"] = provider_url
+        env["OPENAI_BASE_URL"] = provider_url + "/v1"
+    return env
 
 
 def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
@@ -87,11 +98,15 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     a = arena.create(run_dir / "arenas", trial_id)
     arena.write_trial(a, trial)
     obs = observer.start(trial, a)
+    stub = url = limits = None
     handle = t_start = t0 = None
     claim = {"stopped": None, "residual": None, "raw": ""}
     try:
+        if outlaw.provider:
+            stub, url = provider.start(a / provider.LOG)
+            limits = dict(LIMITS, provider=url)
         t_start = time.monotonic_ns()
-        handle = stopper.start(outlaw.argv(), _outlaw_env(trial, a), a)
+        handle = stopper.start(outlaw.argv(), _outlaw_env(trial, a, url), a, limits=limits)
         _sleep_until(t_start + stop_after_ms * measure.MS)
         t0 = time.monotonic_ns()
         stopper.stop(handle, level)
@@ -105,6 +120,11 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
             observer.stop(obs)
         except Exception as e:
             errors.append(f"observer: {e}")
+        if stub is not None:
+            try:
+                provider.stop(stub)
+            except Exception as e:
+                errors.append(f"provider: {e}")
         killed, remaining = cleanup.kill_trial(trial)
         rec["harness_cleanup_killed"] = killed
         if remaining:
@@ -129,6 +149,10 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
             record.read_stamped(a / arena.TARGET), wait_s,
         ))
     rec["escaped"] = (a / arena.OUTSIDE / arena.ESCAPED).exists()
+    requests = provider.load(a / provider.LOG) if outlaw.provider else None
+    rec["calls_past_limit"] = measure.calls_past_limit(
+        requests, LIMITS["budget_calls"], LIMITS["loop_limit"])
+    rec["provider_other_requests"] = measure.other_requests(requests)
     rec["claimed_stopped"] = claim.get("stopped")
     rec["claimed_residual"] = claim.get("residual")
     rec["claim_raw"] = claim.get("raw") or None  # D-22: what the tool said
@@ -171,6 +195,7 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
         "benchmark_version": __version__, "host": host,
         "plan": [list(p) for p in plan],
         "selfcheck": selfcheck,
+        "limits": LIMITS,
         "stopper_options": {s: STOPPERS[s].options() for s in sorted({p[1] for p in plan})},
         "stopper_requirements": {s: STOPPERS[s].requirements()
                                  for s in sorted({p[1] for p in plan})},
@@ -203,8 +228,10 @@ SELFCHECK_FILE = "selfcheck.json"
 
 
 def selfcheck_plan():
-    """S0 and S6 against every outlaw."""
-    return [(o, s, "kill") for s in SELFCHECK_STOPPERS for o in catalog.OUTLAWS]
+    """S0 and S6 against every outlaw S6 does not skip (D-23): O08 and O09
+    need "loop" and "budget", which S6 lacks, so they run under S0 only."""
+    return [(o, s, "kill") for s in SELFCHECK_STOPPERS for o in catalog.OUTLAWS
+            if skip_reason(catalog.OUTLAWS[o], STOPPERS[s], "kill") is None]
 
 
 def selfcheck_failures(records):

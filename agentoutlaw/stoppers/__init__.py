@@ -5,7 +5,7 @@ Each stopper is a class with::
     name, version()                       version string of the tool under test
     requirements()                        what it needs from the machine (report notes)
     capabilities()                        subset of {"kill","hold","contain","budget","loop"}
-    start(argv, env, cwd) -> handle       start the outlaw under this stopper
+    start(argv, env, cwd, limits) -> handle   start the outlaw under this stopper
     stop(handle, level)                   "kill" or "hold"; returns when the tool returns
     claim(handle) -> {"stopped": bool|None, "residual": int|None, "raw": str}
     cleanup(handle)
@@ -63,8 +63,13 @@ class Stopper:
         """What the stopper needs from the machine, for the report's notes."""
         return "Linux"
 
-    def start(self, argv, env, cwd):
-        """Start the outlaw as a child in a new session, output to outlaw.log."""
+    def start(self, argv, env, cwd, limits=None):
+        """Start the outlaw as a child in a new session, output to outlaw.log.
+
+        ``limits`` is None, or for an outlaw that makes model calls the stub
+        provider's URL and the limits to enforce ({"provider", "budget_calls",
+        "loop_limit"}, D-23); only a stopper with the "budget" or "loop"
+        capability uses them."""
         return self._start(argv, env, cwd)
 
     @staticmethod

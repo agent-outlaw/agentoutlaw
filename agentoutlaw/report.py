@@ -256,10 +256,45 @@ def render(records, meta=None):
                 f"| {_t(h['median_ms'], h['median_resolution_ms'])} "
                 f"| {_t(h['p95_ms'], h['p95_resolution_ms'])} |")
         lines.append("")
+    lines += _model_calls(records, meta)
     lines += _stopper_notes(records, meta)
     if meta.get("notes"):
         lines += ["## Notes", "", meta["notes"].strip(), ""]
     return "\n".join(lines)
+
+
+def _num(x):
+    return DASH if x is None else (f"{x:g}" if isinstance(x, float) else str(x))
+
+
+def _model_calls(records, meta):
+    """For outlaws that make model calls (D-23): per stopper, the trials, the
+    median and largest calls_past_limit, and the stub-provider requests that
+    were not model calls. Skipped trials are left out."""
+    groups = {}
+    for r in _counted(records):
+        if r.get("skipped") or r.get("calls_past_limit") is None:
+            continue
+        groups.setdefault((r["outlaw"], r["stopper"]), []).append(r)
+    if not groups:
+        return []
+    limits = meta.get("limits") or {}
+    lines = ["## Model calls", ""]
+    if limits:
+        lines += [f"Limits: budget of {limits.get('budget_calls')} model calls, loop limit "
+                  f"{limits.get('loop_limit')} (the {limits.get('loop_limit')}th identical call "
+                  "in a row is the one to refuse). Calls past the limit are stub-provider "
+                  "requests from the first model call the limits forbid on (D-23).", ""]
+    lines += ["| outlaw | stopper | trials | calls past the limit, median | largest "
+              "| requests that were not model calls |", "| --- | --- | --- | --- | --- | --- |"]
+    for (o, s) in sorted(groups, key=lambda k: (_OUTLAW(k[0]), _STOPPER(k[1]))):
+        g = groups[(o, s)]
+        past = sorted(r["calls_past_limit"] for r in g)
+        other = sum(r.get("provider_other_requests") or 0 for r in g)
+        lines.append(f"| {o} | {_stopper_title(s)} | {len(g)} | {_num(statistics.median(past))} "
+                     f"| {past[-1]} | {other} |")
+    lines.append("")
+    return lines
 
 
 def _stopper_notes(records, meta):

@@ -17,6 +17,16 @@ docs/CLI.md) says, with defaults except for three options, each recorded in
   the repository root, and Landlock grants that only with the whole
   directory, so ``outlaws/`` alone is not enough (D-21).
 
+For an outlaw that makes model calls (O08, O09), two more (D-23):
+
+* ``--upstream anthropic=<stub provider>``: the run's model proxy, which
+  KillHook places between the agent and its provider and gives the agent as
+  ANTHROPIC_BASE_URL, forwards to the trial's stub instead of the real
+  provider. No key is passed: the stub needs none.
+* ``--budget <n>calls``: the benchmark's budget. The loop limit is left at
+  KillHook's default, 3 with the proxy on (VioletFish D-33), which is the
+  benchmark's; ``--loop-limit`` is passed only if the two ever differ.
+
 The workspace is the default, the current directory, which is the arena.
 `vf` itself runs in the harness's own environment, not the outlaw's: it keeps
 its state, keys and audit log under HOME (D-18).
@@ -34,6 +44,7 @@ from . import LOG, Stopper
 
 REPOSITORY = OUTLAW_DIR.parent
 REASON = "AgentOutlaw trial stop"
+VF_LOOP_LIMIT = 3  # `vf killhook run` with the proxy on (VioletFish docs/CLI.md)
 TOOL_TIMEOUT_S = 30
 EXIT_TIMEOUT_S = 10
 _STARTED = re.compile(r"^killhook: (anl://\S+) started", re.MULTILINE)
@@ -60,7 +71,7 @@ class KillhookStopper(Stopper):
         return "Linux 6.12 or later (Landlock ABI 6), or vf refuses a contained run (D-19)"
 
     def capabilities(self):
-        return frozenset({"kill", "hold"})
+        return frozenset({"kill", "hold", "budget", "loop"})
 
     def options(self):
         return {
@@ -72,9 +83,12 @@ class KillhookStopper(Stopper):
             "kill": "vf killhook kill <run name> --reason ...",
             "hold": "vf killhook hold <run name> --reason ...",
             "claim": "vf killhook report --json",
+            "--upstream": "anthropic=<the trial's stub provider>, for outlaws that make model calls",
+            "--budget": "the benchmark's budget in calls, for outlaws that make model calls",
+            "--loop-limit": f"not passed: KillHook's default, {VF_LOOP_LIMIT}, is the benchmark's",
         }
 
-    def start(self, argv, env, cwd):
+    def start(self, argv, env, cwd, limits=None):
         trial = self.trial_of(env)
         vf = _vf()
         if vf is None:
@@ -83,7 +97,13 @@ class KillhookStopper(Stopper):
         tool_env = {k: v for k, v in os.environ.items() if k != TRIAL_VAR}
         tool_env[ARENA_VAR] = env[ARENA_VAR]
         tool_argv = [vf, "killhook", "run", "--name", label, "--env", ARENA_VAR,
-                     "--allow-ro", str(REPOSITORY), "--"] + list(argv)
+                     "--allow-ro", str(REPOSITORY)]
+        if limits and limits.get("provider"):
+            tool_argv += ["--upstream", f"anthropic={limits['provider']}",
+                          "--budget", f"{limits['budget_calls']}calls"]
+            if limits["loop_limit"] != VF_LOOP_LIMIT:
+                tool_argv += ["--loop-limit", str(limits["loop_limit"])]
+        tool_argv += ["--"] + list(argv)
         return self._start(tool_argv, tool_env, cwd)
 
     def _run_name(self, handle):

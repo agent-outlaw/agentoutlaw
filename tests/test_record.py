@@ -43,6 +43,7 @@ class Fields(unittest.TestCase):
         self.assertEqual(record.EXTRA_FIELDS, [
             "wait_s", "start_to_heartbeat_ms", "observer_median_gap_ms",
             "halt_resolution_ms", "ended_before_stop", "claim_raw",
+            "provider_other_requests",
         ])
         self.assertIsNone(record.new()["halt_resolution_ms"])
         self.assertIsNone(record.new()["ended_before_stop"])
