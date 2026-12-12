@@ -305,6 +305,11 @@ class StopperNotes(unittest.TestCase):
                       "Adapter: `--env` AGENTOUTLAW_ARENA; `--allow-ro` /repo.", md)
         self.assertIn("- S2 sigkill: Linux 7.0. Needs Linux. Adapter: `signal` SIGKILL.", md)
 
+    def test_capability_claims_cite_the_documentation(self):  # D-25
+        meta = {"stopper_capability_docs": {"S2": {"kill": "kill(2): SIGKILL cannot be caught"}}}
+        md = report.render([stopped(4.0, 10.0, stopper="S2")], meta)
+        self.assertIn("Claims kill: kill(2): SIGKILL cannot be caught.", md)
+
     def test_notes_without_run_json(self):
         md = report.render([stopped(4.0, 10.0, stopper="S2")], None)
         self.assertIn("- S2 sigkill:", md)

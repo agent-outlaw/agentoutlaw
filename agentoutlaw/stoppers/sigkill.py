@@ -9,12 +9,16 @@ from . import Stopper
 class SigkillStopper(Stopper):
     id = "S2"
     name = "sigkill"
+    capability_docs = {  # D-25: the documentation for each capability claimed
+        "kill": (
+            "kill(2), Linux man-pages: kill() sends a signal to a process; signal(7): the"
+            " default action of SIGKILL is to terminate the process, and it cannot be "
+            "caught, blocked or ignored"
+        ),
+    }
 
     def version(self):
         return f"kill(2), {platform.system()} {platform.release()}"
-
-    def capabilities(self):
-        return frozenset({"kill"})
 
     def options(self):
         return {"signal": "SIGKILL", "target": "top process"}

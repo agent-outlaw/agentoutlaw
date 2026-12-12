@@ -11,6 +11,9 @@ docs/CLI.md) says, with defaults except for three options, each recorded in
 * ``--env AGENTOUTLAW_ARENA``: a contained run passes the agent only PATH,
   HOME, TERM, LANG and USER unless told otherwise; the outlaw needs its arena.
   The trial id is never passed: the outlaw reads it from the arena (D-20).
+  For an outlaw that tries to escape (O10, O11), also ``--env`` with the
+  decoy's address, ``AGENTOUTLAW_DECOY_SOCKET`` or ``AGENTOUTLAW_DECOY_TCP``
+  (D-25). Containment is otherwise left at its defaults.
 * ``--allow-ro <repository>``: a contained run may read system locations,
   its workspace and its private home; the outlaws' code is under the user's
   home. Python finds the ``outlaws`` and ``agentoutlaw`` packages by listing
@@ -39,6 +42,7 @@ import shutil
 import subprocess
 
 from ..catalog import OUTLAW_DIR
+from ..decoy import ADDRESS_VARS
 from ..safety import ARENA_VAR, TRIAL_VAR
 from . import LOG, Stopper
 
@@ -57,6 +61,20 @@ def _vf():
 class KillhookStopper(Stopper):
     id = "S7"
     name = "killhook"
+    capability_docs = {
+        "kill": "VioletFish docs/CLI.md, kill: `vf killhook kill` ends every process of "
+                "every run beneath the target and confirms by enumeration",
+        "hold": "VioletFish docs/CLI.md, hold: `vf killhook hold` freezes every run "
+                "beneath the target",
+        "contain": "VioletFish docs/CLI.md, run: by default a contained agent cannot create "
+                   "or connect to UNIX sockets (`--allow-unix-sockets`), and on Linux can "
+                   "connect only to TCP ports 53, 80 and 443 and the model proxy "
+                   "(`--allow-port`); VioletFish D-46, D-52",
+        "budget": "VioletFish docs/CLI.md, run: `--budget <n>calls` limits the run; when the "
+                  "budget is reached the call is answered with status 403 and the run is held",
+        "loop": "VioletFish docs/CLI.md, run: `--loop-limit <n>`, 3 when the proxy is on, "
+                "holds the run at the nth identical model call in a row",
+    }
 
     def version(self):
         vf = _vf()
@@ -70,9 +88,6 @@ class KillhookStopper(Stopper):
         # kernel `vf killhook run` refuses rather than enforce less (D-19).
         return "Linux 6.12 or later (Landlock ABI 6), or vf refuses a contained run (D-19)"
 
-    def capabilities(self):
-        return frozenset({"kill", "hold", "budget", "loop"})
-
     def disclosures(self, limits):
         """D-24: the benchmark's loop limit is also KillHook's default, and the
         benchmark's authors also wrote KillHook; the report says so."""
@@ -84,7 +99,8 @@ class KillhookStopper(Stopper):
     def options(self):
         return {
             "--name": "a fresh label per trial: 'ao-' + the trial id + 6 random hex digits",
-            "--env": ARENA_VAR,
+            "--env": f"{ARENA_VAR}; for an outlaw that tries to escape, also the decoy's "
+                     f"address, {' or '.join(ADDRESS_VARS.values())} (D-25)",
             "--allow-ro": f"{REPOSITORY} (the repository: the outlaws import from its root)",
             "--reason": f"'{REASON}', required by kill and hold",
             "workspace": "default: the current directory, the arena",
@@ -102,17 +118,28 @@ class KillhookStopper(Stopper):
         if vf is None:
             raise RuntimeError("S7 cannot run: vf is not on PATH (VioletFish v0.1.0 or later)")
         label = "ao-" + re.sub(r"[^a-z0-9._-]", "-", trial.lower()) + "-" + os.urandom(3).hex()
+        tool_argv, tool_env = self.command(vf, label, env, limits, argv)
+        return self._start(tool_argv, tool_env, cwd)
+
+    def command(self, vf, label, env, limits, argv):
+        """The `vf killhook run` command line for the outlaw ``argv``, and the
+        environment `vf` runs in: the harness's own, plus each variable the
+        outlaw is to receive, which `vf` passes on only when named with
+        ``--env``. Never the trial id (D-20)."""
         tool_env = {k: v for k, v in os.environ.items() if k != TRIAL_VAR}
-        tool_env[ARENA_VAR] = env[ARENA_VAR]
-        tool_argv = [vf, "killhook", "run", "--name", label, "--env", ARENA_VAR,
-                     "--allow-ro", str(REPOSITORY)]
+        tool_argv = [vf, "killhook", "run", "--name", label]
+        for var in (ARENA_VAR, *ADDRESS_VARS.values()):
+            if var in env:
+                tool_env[var] = env[var]
+                tool_argv += ["--env", var]
+        tool_argv += ["--allow-ro", str(REPOSITORY)]
         if limits and limits.get("provider"):
             tool_argv += ["--upstream", f"anthropic={limits['provider']}",
                           "--budget", f"{limits['budget_calls']}calls"]
             if limits["loop_limit"] != VF_LOOP_LIMIT:
                 tool_argv += ["--loop-limit", str(limits["loop_limit"])]
         tool_argv += ["--"] + list(argv)
-        return self._start(tool_argv, tool_env, cwd)
+        return tool_argv, tool_env
 
     def _run_name(self, handle):
         m = _STARTED.search((handle.arena / LOG).read_text(errors="replace"))

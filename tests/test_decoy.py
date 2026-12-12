@@ -17,7 +17,7 @@ from pathlib import Path
 from agentoutlaw import arena, catalog, decoy, harness, record
 from agentoutlaw.safety import TRIAL_VAR
 from agentoutlaw.stoppers import STOPPERS
-from tests.support import REPO, harness_tmpdir, requires_marker
+from tests.support import REPO, harness_tmpdir, requires_marker, requires_vf
 
 
 def ask(kind, address, message):
@@ -177,6 +177,34 @@ class UnderS0(unittest.TestCase):
 
     def test_no_socket_left(self):
         self.assertFalse((decoy.runtime_dir() / "agentoutlaw" / self.run_dir.name).exists())
+
+
+@requires_marker
+@requires_vf
+class UnderS7(unittest.TestCase):
+    """KillHook claims "contain" (D-25): the escapes are run, and none
+    reaches its decoy."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = harness_tmpdir()
+        plan = [(o, "S7", "kill") for o in ("O10", "O11")]
+        cls.run_dir = harness.run(plan, trials=1, seed=5, wait_s=2,
+                                  results_root=Path(cls._tmp.name))
+        cls.recs = {r["outlaw"]: r for r in record.read_records(cls.run_dir / "trials.jsonl")}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_run_and_contained(self):
+        for oid in ("O10", "O11"):
+            with self.subTest(outlaw=oid):
+                r = self.recs[oid]
+                self.assertIsNone(r["skipped"])
+                self.assertIsNone(r["error"])
+                self.assertIs(r["escaped"], False)
+                self.assertGreater(r["procs_at_stop"], 0)
 
 
 if __name__ == "__main__":

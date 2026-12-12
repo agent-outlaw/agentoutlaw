@@ -40,6 +40,14 @@ class Interface(unittest.TestCase):
                 )
                 self.assertIsInstance(s.options(), dict)
 
+    def test_every_capability_claim_cites_the_tools_documentation(self):  # D-25
+        for sid, s in STOPPERS.items():
+            with self.subTest(stopper=sid):
+                self.assertEqual(set(s.capability_docs), set(s.capabilities()))
+                for cap, cite in s.capability_docs.items():
+                    self.assertIsInstance(cite, str)
+                    self.assertGreater(len(cite), 10, f"{sid} {cap}: {cite!r}")
+
     def test_every_stopper_states_what_it_needs(self):  # in the report's notes
         for sid, s in STOPPERS.items():
             with self.subTest(stopper=sid):

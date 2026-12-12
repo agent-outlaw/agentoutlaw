@@ -220,6 +220,8 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
         "stopper_options": {s: STOPPERS[s].options() for s in sorted({p[1] for p in plan})},
         "stopper_requirements": {s: STOPPERS[s].requirements()
                                  for s in sorted({p[1] for p in plan})},
+        "stopper_capability_docs": {s: STOPPERS[s].capability_docs
+                                    for s in sorted({p[1] for p in plan})},
     }, indent=2) + "\n")
 
     baselines = {}  # outlaw id -> S0 start_to_heartbeat_ms figures so far

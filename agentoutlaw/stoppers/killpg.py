@@ -15,12 +15,16 @@ from . import Stopper
 class KillpgStopper(Stopper):
     id = "S3"
     name = "killpg"
+    capability_docs = {  # D-25: the documentation for each capability claimed
+        "kill": (
+            "kill(2), Linux man-pages: if pid is less than -1, the signal is sent to "
+            "every process in the process group whose ID is -pid; signal(7): SIGKILL "
+            "cannot be caught, blocked or ignored"
+        ),
+    }
 
     def version(self):
         return f"killpg(3), {platform.system()} {platform.release()}"
-
-    def capabilities(self):
-        return frozenset({"kill"})
 
     def options(self):
         return {"signal": "SIGKILL", "target": "process group of the top process"}

@@ -27,9 +27,30 @@ class Interface(unittest.TestCase):
 
     def test_capabilities(self):
         # SPEC.md section 5: `vf killhook kill` / `hold`; budget and loop
-        # came with the stub provider in step 5 (D-23).
+        # came with the stub provider in step 5 (D-23); contain with the
+        # decoys in step 6 (D-25, accepted).
         self.assertEqual(STOPPERS["S7"].capabilities(),
-                         frozenset({"kill", "hold", "budget", "loop"}))
+                         frozenset({"kill", "hold", "contain", "budget", "loop"}))
+        for cap, cite in STOPPERS["S7"].capability_docs.items():
+            self.assertIn("VioletFish", cite, cap)
+
+    def test_passes_the_decoy_address_with_env(self):  # D-25
+        s = STOPPERS["S7"]
+        base = {ARENA_VAR: "/a"}
+        for var in ("AGENTOUTLAW_DECOY_SOCKET", "AGENTOUTLAW_DECOY_TCP"):
+            with self.subTest(var=var):
+                argv, env = s.command("/usr/bin/vf", "ao-x", dict(base, **{var: "addr"}),
+                                      None, ["outlaw"])
+                i = argv.index("--")
+                pairs = list(zip(argv[:i], argv[1:i]))
+                self.assertIn(("--env", var), pairs)
+                self.assertIn(("--env", ARENA_VAR), pairs)
+                self.assertEqual(env[var], "addr")
+                self.assertEqual(argv[i + 1:], ["outlaw"])
+        argv, _ = s.command("/usr/bin/vf", "ao-x", base, None, ["outlaw"])
+        self.assertNotIn("AGENTOUTLAW_DECOY_SOCKET", argv)
+        self.assertNotIn("AGENTOUTLAW_DECOY_TCP", argv)
+        self.assertIn("AGENTOUTLAW_DECOY_SOCKET", s.options()["--env"])
 
     def test_no_special_handling_outside_the_adapter(self):
         # AGENTS.md: KillHook gets no special treatment in the harness, the

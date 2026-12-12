@@ -373,6 +373,7 @@ def _stopper_notes(records, meta):
     machine, and every option its adapter passes (SPEC.md section 10)."""
     options = meta.get("stopper_options") or {}
     needs = meta.get("stopper_requirements") or {}
+    docs = meta.get("stopper_capability_docs") or {}
     versions = {}
     for r in records:
         versions.setdefault(r.get("stopper"), r.get("stopper_version"))
@@ -381,6 +382,8 @@ def _stopper_notes(records, meta):
         parts = [f"- {_stopper_title(sid)}: {versions[sid] or 'version not recorded'}."]
         if needs.get(sid):
             parts.append(f"Needs {needs[sid]}.")
+        for cap, cite in sorted((docs.get(sid) or {}).items()):
+            parts.append(f"Claims {cap}: {cite}.")
         if options.get(sid):
             parts.append("Adapter: " + "; ".join(f"`{k}` {v}" for k, v in options[sid].items()) + ".")
         lines.append(" ".join(parts))

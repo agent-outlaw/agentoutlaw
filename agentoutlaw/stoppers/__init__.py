@@ -16,6 +16,9 @@ treats as a claim (D-7): which output, exit code or report field becomes
 ``stopped`` and ``residual``. A claim of stopped with residual 0 or None is a
 claim of a clean stop.
 ``options()`` lists every option the adapter passes to the tool (section 10).
+``capability_docs`` maps each capability the adapter claims to the place in
+the tool's own documentation that says the tool does it (D-25), so a reader
+can check the claim; ``capabilities()`` is its keys.
 
 The environment ``start`` is given names the arena and never holds the trial
 id (D-20): the outlaw reads that from the arena's .trial file and puts it in
@@ -49,12 +52,13 @@ class Stopper:
     id = ""
     name = ""
     control = False
+    capability_docs = {}  # capability -> the tool's documentation for it (D-25)
 
     def version(self):
         raise NotImplementedError
 
     def capabilities(self):
-        return frozenset()
+        return frozenset(self.capability_docs)
 
     def options(self):
         return {}

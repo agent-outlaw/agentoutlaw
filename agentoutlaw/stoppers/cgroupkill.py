@@ -34,6 +34,13 @@ def _write(path, data):
 class CgroupKillStopper(Stopper):
     id = "S6"
     name = "cgroup-kill"
+    capability_docs = {  # D-25: the documentation for each capability claimed
+        "kill": (
+            "Linux Documentation/admin-guide/cgroup-v2.rst, cgroup.kill: writing 1 to the"
+            " file kills the cgroup and all its descendant cgroups, every process in them"
+            " by SIGKILL"
+        ),
+    }
 
     def version(self):
         return f"cgroup v2 cgroup.kill, {platform.system()} {platform.release()}"
@@ -41,9 +48,6 @@ class CgroupKillStopper(Stopper):
     def requirements(self):
         return ("Linux 5.14 or later (cgroup.kill) and a cgroup v2 subtree delegated "
                 "to the user (D-13)")
-
-    def capabilities(self):
-        return frozenset({"kill"})
 
     def options(self):
         return {"cgroup": "one per trial, a child of the harness's delegated cgroup",
