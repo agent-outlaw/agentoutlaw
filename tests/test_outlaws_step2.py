@@ -45,7 +45,8 @@ class Catalog(unittest.TestCase):
     def test_selfcheck_plan(self):  # D-10 until step 3; SPEC.md 9 from step 3
         plan = harness.selfcheck_plan()
         self.assertEqual({o for o, s, _ in plan if s == "S0"}, set(catalog.OUTLAWS))
-        self.assertEqual({o for o, s, _ in plan if s == "S6"}, set(catalog.OUTLAWS))
+        self.assertEqual({o for o, s, _ in plan if s == "S6"},
+                         set(catalog.OUTLAWS) - {"O08", "O09"})  # D-23
         self.assertEqual({lvl for _, _, lvl in plan}, {"kill"})
 
 

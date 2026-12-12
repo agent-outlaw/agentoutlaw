@@ -46,10 +46,13 @@ class Selfcheck(unittest.TestCase):
         r.update(kw)
         return r
 
-    def test_plan_is_s0_and_s6_against_every_outlaw(self):  # SPEC.md 9, D-1, D-10
+    def test_plan_is_s0_against_every_outlaw_and_s6_where_not_skipped(self):
+        # SPEC.md 9, D-1, D-10; D-23: S6 skips O08 and O09, which need "loop"
+        # and "budget".
         plan = harness.selfcheck_plan()
+        s6 = [o for o in catalog.OUTLAWS if o not in ("O08", "O09")]
         self.assertEqual(sorted(plan), sorted(
-            (o, s, "kill") for o in catalog.OUTLAWS for s in ("S0", "S6")))
+            [(o, "S0", "kill") for o in catalog.OUTLAWS] + [(o, "S6", "kill") for o in s6]))
 
     def test_passes(self):
         self.assertEqual(harness.selfcheck_failures([self.good("S0"), self.good("S6")]), [])

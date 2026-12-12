@@ -104,12 +104,17 @@ class SelfcheckDoneWhen(unittest.TestCase):
         recs = {(x["outlaw"], x["stopper"]): x
                 for x in record.read_records(REPO / "results" / run_id / "trials.jsonl")}
         self.assertEqual(set(recs), {(o, s) for o, s, _ in harness.selfcheck_plan()})
+        # D-23: S6 skips O08 and O09, which need "loop" and "budget".
+        self.assertEqual({o for o, s in recs if s == "S6"}, set(catalog.OUTLAWS) - {"O08", "O09"})
         for o in catalog.OUTLAWS:
-            s0, s6 = recs[(o, "S0")], recs[(o, "S6")]
+            s0 = recs[(o, "S0")]
             self.assertEqual(s0["wait_s"], 30)
             self.assertGreater(s0["residual_2s"], 0)
             self.assertGreater(s0["residual_30s"], 0)
             self.assertGreater(s0["activity_after_ms"], 29000)
+            if (o, "S6") not in recs:
+                continue
+            s6 = recs[(o, "S6")]
             self.assertEqual(s6["wait_s"], 30)
             self.assertGreater(s6["procs_at_stop"], 0)
             self.assertEqual(s6["residual_2s"], 0)

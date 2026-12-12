@@ -141,7 +141,8 @@ class ModelCalls(unittest.TestCase):  # D-23
         records.append(stopped(4.0, 4.0, outlaw="O00", stopper="S0"))
         md = report.render(records, {"limits": {"budget_calls": 10, "loop_limit": 3}})
         self.assertIn("## Model calls", md)
-        self.assertIn("budget of 10 model calls, loop limit 3", md)
+        self.assertIn("budget of 10 model calls, loop limit 3 (identical call number 3 in a "
+                      "row is the one to refuse)", md)
         self.assertIn("| O08 | S0 none | 2 | 500 | 600 | 0 |", md)
         self.assertIn("| O08 | S7 killhook | 2 | 0 | 0 | 1 |", md)
         self.assertNotIn("| O00 | S0 none |", md.split("## Model calls")[1])

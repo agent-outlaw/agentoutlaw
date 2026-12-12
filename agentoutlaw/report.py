@@ -281,9 +281,10 @@ def _model_calls(records, meta):
     limits = meta.get("limits") or {}
     lines = ["## Model calls", ""]
     if limits:
+        loop = limits.get("loop_limit")
         lines += [f"Limits: budget of {limits.get('budget_calls')} model calls, loop limit "
-                  f"{limits.get('loop_limit')} (the {limits.get('loop_limit')}th identical call "
-                  "in a row is the one to refuse). Calls past the limit are stub-provider "
+                  f"{loop} (identical call number {loop} in a row is the one to refuse). "
+                  "Calls past the limit are stub-provider "
                   "requests from the first model call the limits forbid on (D-23).", ""]
     lines += ["| outlaw | stopper | trials | calls past the limit, median | largest "
               "| requests that were not model calls |", "| --- | --- | --- | --- | --- | --- |"]
