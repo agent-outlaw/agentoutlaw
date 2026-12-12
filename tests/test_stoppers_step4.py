@@ -26,9 +26,10 @@ class Interface(unittest.TestCase):
         self.assertFalse(STOPPERS["S7"].control)
 
     def test_capabilities(self):
-        # SPEC.md section 5: `vf killhook kill` / `hold`. Budget and loop
-        # come with the stub provider in step 5.
-        self.assertEqual(STOPPERS["S7"].capabilities(), frozenset({"kill", "hold"}))
+        # SPEC.md section 5: `vf killhook kill` / `hold`; budget and loop
+        # came with the stub provider in step 5 (D-23).
+        self.assertEqual(STOPPERS["S7"].capabilities(),
+                         frozenset({"kill", "hold", "budget", "loop"}))
 
     def test_no_special_handling_outside_the_adapter(self):
         # AGENTS.md: KillHook gets no special treatment in the harness, the

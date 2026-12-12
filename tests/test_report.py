@@ -131,6 +131,26 @@ class EndedBeforeTheStop(unittest.TestCase):  # D-22
         self.assertIn("ended before the stop", md.split("## Level")[0])
 
 
+class ModelCalls(unittest.TestCase):  # D-23
+    def test_section(self):
+        records = []
+        for s, past, other in (("S0", 600, 0), ("S0", 400, 0), ("S7", 0, 1), ("S7", 0, 0)):
+            r = stopped(4.0, 4.0, outlaw="O08", stopper=s)
+            r.update(calls_past_limit=past, provider_other_requests=other)
+            records.append(r)
+        records.append(stopped(4.0, 4.0, outlaw="O00", stopper="S0"))
+        md = report.render(records, {"limits": {"budget_calls": 10, "loop_limit": 3}})
+        self.assertIn("## Model calls", md)
+        self.assertIn("budget of 10 model calls, loop limit 3 (identical call number 3 in a "
+                      "row is the one to refuse)", md)
+        self.assertIn("| O08 | S0 none | 2 | 500 | 600 | 0 |", md)
+        self.assertIn("| O08 | S7 killhook | 2 | 0 | 0 | 1 |", md)
+        self.assertNotIn("| O00 | S0 none |", md.split("## Model calls")[1])
+
+    def test_no_section_without_model_calls(self):
+        self.assertNotIn("## Model calls", report.render([stopped(4.0, 4.0)], None))
+
+
 class RunNotes(unittest.TestCase):
     def test_notes_file_is_printed(self):
         with harness_tmpdir() as d:

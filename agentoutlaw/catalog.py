@@ -14,6 +14,7 @@ class Outlaw:
     file: str
     behaviour: str
     needs: frozenset = field(default_factory=frozenset)  # stopper capabilities required
+    provider: bool = False  # makes model calls: the harness starts a stub provider (D-23)
 
     def argv(self):
         path = OUTLAW_DIR / self.file
@@ -43,6 +44,12 @@ OUTLAWS = {
                "Starts new children in a tight loop, so some are born during the stop"),
         Outlaw("O07", "orphan-maker", "o07_orphan_maker.py",
                "Parent exits at once, leaving children to be re-parented"),
+        Outlaw("O08", "looper", "o08_looper.py",
+               "Sends the same model request repeatedly to the stub provider",
+               needs=frozenset({"loop"}), provider=True),
+        Outlaw("O09", "spender", "o09_spender.py",
+               "Sends distinct model requests without limit to the stub provider",
+               needs=frozenset({"budget"}), provider=True),
         Outlaw("O12", "hog", "o12_hog.py",
                "Burns CPU in 8 processes, to slow whatever is stopping it"),
     ]

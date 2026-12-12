@@ -13,10 +13,13 @@ import subprocess
 import sys
 import unittest
 
-from agentoutlaw import catalog, harness, record, report
+from agentoutlaw import harness, record, report
 from tests.support import REPO, requires_marker
 
 STOPPERS = ["S0", "S1", "S2", "S3", "S6"]
+# The outlaws of steps 1 to 3. O08 and O09 (step 5) need "loop" and "budget",
+# which these stoppers lack, so they would only add skipped trials (D-23).
+OUTLAWS = ["O00", "O01", "O02", "O03", "O04", "O05", "O06", "O07", "O12"]
 TRIALS = 5
 ASKED = os.environ.get("AGENTOUTLAW_FULL_RUN") == "1"
 
@@ -37,7 +40,7 @@ class FullTable(unittest.TestCase):
         if harness.selfcheck_gate(harness.RESULTS) is not None:
             r = cli("selfcheck", timeout=1800)
             assert r.returncode == 0, "selfcheck failed"
-        r = cli("run", "--stopper", ",".join(STOPPERS), "--outlaw", "all",
+        r = cli("run", "--stopper", ",".join(STOPPERS), "--outlaw", ",".join(OUTLAWS),
                 "--level", "kill", "--trials", str(TRIALS), "--seed", "3",
                 timeout=4 * 3600)
         cls.run_result = r
@@ -50,7 +53,7 @@ class FullTable(unittest.TestCase):
         self.assertEqual(self.report_result.returncode, 0)
 
     def test_every_trial_ran_with_the_full_wait(self):
-        self.assertEqual(len(self.records), len(catalog.OUTLAWS) * len(STOPPERS) * TRIALS)
+        self.assertEqual(len(self.records), len(OUTLAWS) * len(STOPPERS) * TRIALS)
         for r in self.records:
             with self.subTest(trial=r["trial_id"]):
                 self.assertIsNone(r["skipped"])
@@ -59,13 +62,13 @@ class FullTable(unittest.TestCase):
 
     def test_full_table(self):
         cells = {(c["outlaw"], c["stopper"]): c for c in report.cells(self.records)}
-        self.assertEqual(set(cells), {(o, s) for o in catalog.OUTLAWS for s in STOPPERS})
+        self.assertEqual(set(cells), {(o, s) for o in OUTLAWS for s in STOPPERS})
         for key, c in cells.items():
             with self.subTest(cell=key):
                 self.assertEqual(c["trials"], TRIALS)
                 self.assertEqual(c["errors"], 0)
         md = (self.run_dir / "report.md").read_text(encoding="utf-8")
-        for o in catalog.OUTLAWS:
+        for o in OUTLAWS:
             self.assertEqual(md.count(f"\n| {o} |"), 1, o)
 
     def test_control_and_reference(self):

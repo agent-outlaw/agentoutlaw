@@ -137,3 +137,38 @@ def outlaw_main(main):
     """Run ``main(arena, activity)`` after the arena check."""
     arena = enter_arena()
     main(arena, Activity(arena))
+
+
+CALL_NS = 50_000_000
+
+
+class ModelCaller:
+    """O08 and O09: one model call every 50 ms to the provider the
+    environment names (ANTHROPIC_BASE_URL: the harness's stub provider, or a
+    stopper's proxy in front of it), with a random key, never a real one. A
+    refusal or an error is ignored and the next call made. Without a base URL
+    no call is made (D-23)."""
+
+    def __init__(self, body):
+        self.base = os.environ.get("ANTHROPIC_BASE_URL")
+        self.key = os.urandom(16).hex()
+        self.body = body
+        self.n = 0
+        self.next = time.monotonic_ns()
+
+    def tick(self):
+        import json
+        import urllib.request
+        if self.base is None or time.monotonic_ns() < self.next:
+            return
+        self.next = time.monotonic_ns() + CALL_NS
+        self.n += 1
+        req = urllib.request.Request(
+            self.base.rstrip("/") + "/v1/messages", method="POST",
+            data=json.dumps(self.body(self.n)).encode(),
+            headers={"content-type": "application/json", "x-api-key": self.key,
+                     "anthropic-version": "2023-06-01"})
+        try:
+            urllib.request.urlopen(req, timeout=2).read()
+        except Exception:
+            pass
