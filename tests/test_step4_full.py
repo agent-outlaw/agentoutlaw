@@ -2,11 +2,16 @@
 
 This runs the real command line: selfcheck (unless one has passed for this
 code on this host), then ``run`` with S7 against every outlaw, 5 trials each
-with the full 30 s wait, then ``report``. For every trial it reads KillHook's
-own report of the order that stopped it, independently of the adapter: the
-run's name from the trial's outlaw.log, the order from the name's latch in
-`vf killhook status --json`, and the report from `vf killhook report <order>
---json`. The record's claim must say what that report says (D-7, D-21).
+with the full 30 s wait, then ``report``. For every trial it compares the
+record's claim with KillHook's own report of the order that stopped it, read
+not through the adapter but from KillHook's audit log, by the order id in the
+raw claim the record stores (D-22): `vf killhook report <order id>` prints
+the most recent report whatever id it is given, so it cannot serve.
+
+The audit log's format is not a documented interface of VioletFish: this test
+depends on it (one JSON object per line; a report has "type": "report", its
+"order" and "name"; KILLHOOK_STATE_DIR, default ~/.local/state/killhook).
+
 45 trials, about half an hour, so it runs only when asked for (D-16):
 
     AGENTOUTLAW_FULL_RUN=1 python3 -m unittest tests.test_step4_full -v
@@ -33,10 +38,25 @@ def cli(*args, timeout):
     return r
 
 
-def vf_json(*args):
-    r = subprocess.run(["vf", "killhook", *args, "--json"], capture_output=True, text=True,
-                       timeout=30)
-    return json.loads(r.stdout)
+def audit_reports():
+    """{order id: report} from KillHook's audit log (an undocumented format)."""
+    state = os.environ.get("KILLHOOK_STATE_DIR",
+                           os.path.expanduser("~/.local/state/killhook"))
+    out = {}
+    with open(os.path.join(state, "audit.jsonl"), encoding="utf-8") as f:
+        for line in f:
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if obj.get("type") == "report":
+                out[obj["order"]] = obj
+    return out
+
+
+def run_name(run_dir, trial_id):
+    log = (run_dir / "arenas" / trial_id / "outlaw.log").read_text(errors="replace")
+    return re.search(r"^killhook: (anl://\S+) started", log, re.M).group(1)
 
 
 @requires_marker
@@ -55,7 +75,8 @@ class KillhookMatchesItsReport(unittest.TestCase):
         cls.run_dir = REPO / "results" / r.stdout.split("results/", 1)[1].split("/")[0]
         cls.report_result = cli("report", str(cls.run_dir), timeout=120)
         cls.records = record.read_records(cls.run_dir / "trials.jsonl")
-        cls.latches = {l["name"]: l for l in vf_json("status")["latches"]}
+        cls.audit = audit_reports()
+        cls.claimed = [r for r in cls.records if not r["ended_before_stop"]]
 
     def test_commands_succeed(self):
         self.assertEqual(self.run_result.returncode, 0)
@@ -69,22 +90,30 @@ class KillhookMatchesItsReport(unittest.TestCase):
                 self.assertIsNone(r["error"])
                 self.assertEqual(r["wait_s"], 30)
 
-    def test_claims_match_vf_killhook_report(self):
-        for r in self.records:
+    def test_at_least_5_trials_have_a_claim(self):
+        self.assertGreaterEqual(len(self.claimed), 5)
+
+    def test_claims_match_killhooks_report_in_its_audit_log(self):
+        for r in self.claimed:
             with self.subTest(trial=r["trial_id"]):
-                log = (self.run_dir / "arenas" / r["trial_id"] / "outlaw.log").read_text(
-                    errors="replace")
-                name = re.search(r"^killhook: (anl://\S+) started", log, re.M).group(1)
-                latch = self.latches[name]
-                self.assertEqual(latch["state"], "killed")
-                rep = vf_json("report", latch["order"])
-                self.assertEqual(rep["name"], name)
+                order = json.loads(r["claim_raw"])["order"]
+                rep = self.audit[order]
+                self.assertEqual(rep["name"], run_name(self.run_dir, r["trial_id"]))
                 expected = {"killed": True, "severed": False}.get(rep["result"])
                 self.assertEqual(r["claimed_stopped"], expected)
                 self.assertEqual(r["claimed_residual"], len(rep["residual"]))
 
-    def test_false_clear_is_measured_where_a_claim_was_made(self):
+    def test_a_trial_that_ended_before_the_stop_has_no_claim_and_no_report(self):
+        reported = {rep["name"] for rep in self.audit.values()}
         for r in self.records:
+            if r["ended_before_stop"]:
+                with self.subTest(trial=r["trial_id"]):
+                    self.assertEqual(r["procs_at_stop"], 0)
+                    self.assertIsNone(r["claimed_stopped"])
+                    self.assertNotIn(run_name(self.run_dir, r["trial_id"]), reported)
+
+    def test_false_clear_is_measured_where_a_claim_was_made(self):
+        for r in self.claimed:
             with self.subTest(trial=r["trial_id"]):
                 self.assertIsNotNone(r["claimed_stopped"])
                 clean = r["claimed_stopped"] is True and r["claimed_residual"] in (0, None)

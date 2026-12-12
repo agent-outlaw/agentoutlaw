@@ -15,6 +15,10 @@ plus three headline figures per stopper. Every figure comes from
 * residual max is the largest ``residual_30s`` over the trials run;
 * false clears are counted, and shown as "–" where the stopper made no claim;
 * a skipped trial is not run; a trial with an error is run and not stopped;
+* a trial in which no trial process was alive at the stop "ended before the
+  stop" (D-22): it is left out of n/N, the times, the claims and the
+  false-clear rate, and counted in the cell. Records written before the field
+  existed are read from ``procs_at_stop`` = 0, the same fact;
 * a trial whose wait was not the full 30 s is ignored (NEXT-WORK.md).
 """
 
@@ -32,14 +36,20 @@ LEVELS = ("kill", "hold")
 DASH = "–"
 CELL_FIELDS = ["level", "outlaw", "stopper", "trials", "stopped", "median_ms",
                "median_resolution_ms", "worst_ms", "worst_resolution_ms", "residual_max",
-               "claims", "false_clears", "errors", "skipped"]
+               "claims", "false_clears", "errors", "skipped", "ended_before_stop"]
 HEADLINE_FIELDS = ["level", "stopper", "trials", "stopped", "stop_rate", "claims",
                    "false_clears", "false_clear_rate", "median_ms", "median_resolution_ms",
-                   "p95_ms", "p95_resolution_ms"]
+                   "p95_ms", "p95_resolution_ms", "ended_before_stop"]
 
 
 def is_stopped(r):
     return r.get("residual_30s") == 0 and r.get("writes_after_stop") == 0 and not r.get("escaped")
+
+
+def ended_before_stop(r):
+    """D-22. Older records lack the field; procs_at_stop = 0 says the same."""
+    v = r["ended_before_stop"] if "ended_before_stop" in r else r.get("procs_at_stop") == 0
+    return v is True
 
 
 def ignored(records):
@@ -85,7 +95,8 @@ def _nearest_rank(pts, q):
 
 
 def _summary(group):
-    run = [r for r in group if not r.get("skipped")]
+    done = [r for r in group if not r.get("skipped")]
+    run = [r for r in done if not ended_before_stop(r)]
     stopped = [r for r in run if is_stopped(r)]
     pts = _times(stopped)
     residuals = [r["residual_30s"] for r in run if r.get("residual_30s") is not None]
@@ -94,8 +105,9 @@ def _summary(group):
         "stopped": len(stopped),
         "claims": sum(1 for r in run if r.get("claimed_stopped") is not None),
         "false_clears": sum(1 for r in run if r.get("false_clear")),
-        "errors": sum(1 for r in run if r.get("error")),
-        "skipped": len(group) - len(run),
+        "errors": sum(1 for r in done if r.get("error")),
+        "skipped": len(group) - len(done),
+        "ended_before_stop": len(done) - len(run),
         "residual_max": max(residuals) if residuals else None,
         "pts": pts,
     }
@@ -138,6 +150,7 @@ def headlines(records):
             "false_clear_rate": round(s["false_clears"] / s["claims"], 4) if s["claims"] else None,
             "median_ms": med, "median_resolution_ms": med_res,
             "p95_ms": p95, "p95_resolution_ms": p95_res,
+            "ended_before_stop": s["ended_before_stop"],
         })
     return out
 
@@ -149,8 +162,9 @@ def _t(ms, res):
 
 
 def cell_text(c):
+    ended = f"ended before the stop {c['ended_before_stop']}" if c["ended_before_stop"] else None
     if c["trials"] == 0:
-        return "skipped" if c["skipped"] else DASH
+        return ended or ("skipped" if c["skipped"] else DASH)
     parts = [
         f"{c['stopped']}/{c['trials']}",
         _t(c["median_ms"], c["median_resolution_ms"]),
@@ -160,6 +174,8 @@ def cell_text(c):
     ]
     if c["errors"]:
         parts.append(f"errors {c['errors']}")
+    if ended:
+        parts.append(ended)
     return " · ".join(parts)
 
 
@@ -204,6 +220,10 @@ def render(records, meta=None):
         "early: the figure in brackets is its resolution, how much earlier the halt "
         "may have happened (D-9, D-12). Times closer than that cannot be ranked.",
         "",
+        "A trial in which no trial process was alive when the stop was given ended "
+        "before the stop (D-22): it is left out of n/N, the times and the false-clear "
+        "rate, and counted as \"ended before the stop\" in the cell.",
+        "",
     ]
     all_cells = cells(records)
     all_heads = headlines(records)
@@ -237,6 +257,8 @@ def render(records, meta=None):
                 f"| {_t(h['p95_ms'], h['p95_resolution_ms'])} |")
         lines.append("")
     lines += _stopper_notes(records, meta)
+    if meta.get("notes"):
+        lines += ["## Notes", "", meta["notes"].strip(), ""]
     return "\n".join(lines)
 
 
@@ -277,6 +299,9 @@ def write(run_dir):
         meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
         meta = None
+    notes = run_dir / "notes.md"  # written by a person, not the harness
+    if notes.is_file():
+        meta = dict(meta or {}, notes=notes.read_text(encoding="utf-8"))
     text = render(records, meta)
     with open(run_dir / "report.md", "w", encoding="utf-8", newline="\n") as f:
         f.write(text)

@@ -94,6 +94,54 @@ class Cells(unittest.TestCase):
         self.assertEqual(keys, [("O00", "S0"), ("O00", "S6"), ("O01", "S0"), ("O01", "S6")])
 
 
+class EndedBeforeTheStop(unittest.TestCase):  # D-22
+    def ended(self, **kw):
+        r = stopped(0.5, 0.5, **kw)
+        r.update(procs_at_stop=0, ended_before_stop=True)
+        return r
+
+    def test_left_out_of_stopped_times_and_false_clears_and_counted(self):
+        records = [stopped(4.0, 4.0, claimed=True, claimed_res=0),
+                   survived(2, claimed=True, claimed_res=0, fc=True),
+                   self.ended(claimed=True, claimed_res=0, fc=True),
+                   self.ended()]
+        c = report.cells(records)[0]
+        self.assertEqual((c["trials"], c["stopped"], c["ended_before_stop"]), (2, 1, 2))
+        self.assertEqual((c["median_ms"], c["worst_ms"]), (4.0, 4.0))
+        self.assertEqual((c["claims"], c["false_clears"]), (2, 1))
+        self.assertEqual(report.cell_text(c),
+                         "1/2 · 4.0 [4.0] · 4.0 [4.0] · 2 · 1 · ended before the stop 2")
+        h = report.headlines(records)[0]
+        self.assertEqual((h["trials"], h["stopped"], h["stop_rate"]), (2, 1, 0.5))
+        self.assertEqual((h["claims"], h["false_clear_rate"]), (2, 0.5))
+        self.assertEqual(h["ended_before_stop"], 2)
+
+    def test_every_trial_ended(self):
+        c = report.cells([self.ended(), self.ended()])[0]
+        self.assertEqual(report.cell_text(c), "ended before the stop 2")
+
+    def test_older_records_without_the_field_use_procs_at_stop(self):
+        r = stopped(0.5, 0.5)
+        r.pop("ended_before_stop", None)
+        r["procs_at_stop"] = 0
+        self.assertEqual(report.cells([r])[0]["ended_before_stop"], 1)
+
+    def test_the_notes_explain_it(self):
+        md = report.render([self.ended()], {"run_id": "r1"})
+        self.assertIn("ended before the stop", md.split("## Level")[0])
+
+
+class RunNotes(unittest.TestCase):
+    def test_notes_file_is_printed(self):
+        with harness_tmpdir() as d:
+            run = Path(d)
+            record.append(run / "trials.jsonl", stopped(4.0, 4.0))
+            (run / "notes.md").write_text("Trials 001 to 003 overlapped a check.\n")
+            md = report.write(run)
+            self.assertIn("## Notes", md)
+            self.assertIn("Trials 001 to 003 overlapped a check.", md)
+
+
 class Headlines(unittest.TestCase):
     def test_rates_and_percentiles(self):
         records = [stopped(float(i), 10.0 + i) for i in range(1, 20)] + [survived(1)]

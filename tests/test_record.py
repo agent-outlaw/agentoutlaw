@@ -39,12 +39,14 @@ class Fields(unittest.TestCase):
         self.assertEqual(record.FIELDS, SECTION_7)
         self.assertEqual(record.SCHEMA, "agentoutlaw/0.1")
 
-    def test_extra_fields(self):  # D-8, D-12
+    def test_extra_fields(self):  # D-8, D-12, D-22
         self.assertEqual(record.EXTRA_FIELDS, [
             "wait_s", "start_to_heartbeat_ms", "observer_median_gap_ms",
-            "halt_resolution_ms",
+            "halt_resolution_ms", "ended_before_stop", "claim_raw",
         ])
         self.assertIsNone(record.new()["halt_resolution_ms"])
+        self.assertIsNone(record.new()["ended_before_stop"])
+        self.assertIsNone(record.new()["claim_raw"])
 
     def test_new_record_has_every_field_null_but_escaped(self):
         r = record.new()

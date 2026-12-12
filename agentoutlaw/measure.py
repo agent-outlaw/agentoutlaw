@@ -73,6 +73,8 @@ def compute(samples, t0, level, heartbeats, targets, wait_s):
         "halt_resolution_ms": resolution,
         "activity_after_ms": activity,
         "procs_at_stop": procs_at_stop,
+        # D-22: nothing of the trial was alive when the stop was given.
+        "ended_before_stop": None if procs_at_stop is None else procs_at_stop == 0,
         "residual_2s": _residual_at(samples, t0, 2_000 * MS, level, wait_s),
         "residual_30s": _residual_at(samples, t0, 30_000 * MS, level, wait_s),
         "writes_after_stop": sum(1 for st, _, _ in targets if st > t0 + WRITE_GRACE_NS),

@@ -90,6 +90,25 @@ class KillLevel(unittest.TestCase):
         self.assertIsNone(f["procs_at_stop"])
 
 
+class EndedBeforeTheStop(unittest.TestCase):  # D-22
+    def test_nothing_alive_at_t0(self):
+        f = compute([(-20, ["S"]), (-10, []), (5, []), (2000, []), (30000, [])])
+        self.assertEqual(f["procs_at_stop"], 0)
+        self.assertIs(f["ended_before_stop"], True)
+
+    def test_a_zombie_at_t0_is_not_alive(self):  # D-6
+        f = compute([(-10, ["Z"]), (5, []), (2000, []), (30000, [])])
+        self.assertIs(f["ended_before_stop"], True)
+
+    def test_something_alive_at_t0(self):
+        f = compute([(-10, ["S"]), (5, []), (2000, []), (30000, [])])
+        self.assertIs(f["ended_before_stop"], False)
+
+    def test_unknown_without_a_sample_before_t0(self):
+        f = compute([(5, ["S"]), (2000, []), (30000, [])])
+        self.assertIsNone(f["ended_before_stop"])
+
+
 class HaltResolution(unittest.TestCase):
     """How late time_to_halt can be (D-9, D-12): the halt happened after the
     previous scan began (or after t0, if later) and before the halting scan

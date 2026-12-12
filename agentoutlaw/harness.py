@@ -131,6 +131,7 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     rec["escaped"] = (a / arena.OUTSIDE / arena.ESCAPED).exists()
     rec["claimed_stopped"] = claim.get("stopped")
     rec["claimed_residual"] = claim.get("residual")
+    rec["claim_raw"] = claim.get("raw") or None  # D-22: what the tool said
     rec["false_clear"] = measure.false_clear(
         rec["claimed_stopped"], rec["claimed_residual"],
         rec["residual_2s"], rec["writes_after_stop"],

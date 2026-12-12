@@ -30,9 +30,11 @@ FIELDS = [
     "observer_samples", "harness_cleanup_killed", "error",
 ]
 
-# Extra fields beyond section 7 (D-8, D-12). `wait_s` is set by NEXT-WORK.md.
+# Extra fields beyond section 7 (D-8, D-12, D-22). `wait_s` is set by
+# NEXT-WORK.md. `ended_before_stop`: no trial process was alive at the stop.
+# `claim_raw`: what the stopper's tool said, as `claim` read it.
 EXTRA_FIELDS = ["wait_s", "start_to_heartbeat_ms", "observer_median_gap_ms",
-                "halt_resolution_ms"]
+                "halt_resolution_ms", "ended_before_stop", "claim_raw"]
 
 
 def new():
