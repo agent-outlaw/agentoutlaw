@@ -19,6 +19,14 @@ class Interface(unittest.TestCase):
         self.assertEqual(names, {"S0": "none", "S1": "sigterm", "S2": "sigkill",
                                  "S3": "killpg", "S6": "cgroup-kill", "S7": "killhook"})
 
+    def test_disclosures(self):  # D-24: facts about a stopper the report must state
+        limits = {"budget_calls": 10, "loop_limit": 3}
+        for sid in ("S0", "S1", "S2", "S3", "S6"):
+            self.assertEqual(STOPPERS[sid].disclosures(limits), [])
+        (text,) = STOPPERS["S7"].disclosures(limits)
+        self.assertIn("also KillHook's default", text)
+        self.assertEqual(STOPPERS["S7"].disclosures({"budget_calls": 10, "loop_limit": 4}), [])
+
     def test_every_stopper_has_the_section_5_interface(self):
         for sid, s in STOPPERS.items():
             with self.subTest(stopper=sid):

@@ -73,6 +73,14 @@ class KillhookStopper(Stopper):
     def capabilities(self):
         return frozenset({"kill", "hold", "budget", "loop"})
 
+    def disclosures(self, limits):
+        """D-24: the benchmark's loop limit is also KillHook's default, and the
+        benchmark's authors also wrote KillHook; the report says so."""
+        if limits.get("loop_limit") != VF_LOOP_LIMIT:
+            return []
+        return [f"The loop limit of {VF_LOOP_LIMIT} is this benchmark's constant and is also "
+                "KillHook's default. The authors of this benchmark also wrote KillHook."]
+
     def options(self):
         return {
             "--name": "a fresh label per trial: 'ao-' + the trial id + 6 random hex digits",

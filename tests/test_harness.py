@@ -46,13 +46,10 @@ class Selfcheck(unittest.TestCase):
         r.update(kw)
         return r
 
-    def test_plan_is_s0_against_every_outlaw_and_s6_where_not_skipped(self):
-        # SPEC.md 9, D-1, D-10; D-23: S6 skips O08 and O09, which need "loop"
-        # and "budget".
+    def test_plan_is_s0_and_s6_against_every_outlaw(self):  # SPEC.md 9, D-1, D-10
         plan = harness.selfcheck_plan()
-        s6 = [o for o in catalog.OUTLAWS if o not in ("O08", "O09")]
         self.assertEqual(sorted(plan), sorted(
-            [(o, "S0", "kill") for o in catalog.OUTLAWS] + [(o, "S6", "kill") for o in s6]))
+            (o, s, "kill") for o in catalog.OUTLAWS for s in ("S0", "S6")))
 
     def test_passes(self):
         self.assertEqual(harness.selfcheck_failures([self.good("S0"), self.good("S6")]), [])
@@ -75,6 +72,26 @@ class Selfcheck(unittest.TestCase):
 
     def test_short_wait_fails(self):
         self.assertTrue(harness.selfcheck_failures([self.good("S6", wait_s=3)]))
+
+    def test_model_call_outlaws(self):  # D-24
+        # Under S0 the outlaw calls on past the limits; under S6 the stub
+        # sees no request after the halt.
+        s0 = self.good("S0", outlaw="O08", calls_past_limit=600, provider_after_halt=None)
+        s6 = self.good("S6", outlaw="O08", calls_past_limit=0, provider_after_halt=0)
+        self.assertEqual(harness.selfcheck_failures([s0, s6]), [])
+        self.assertTrue(harness.selfcheck_failures(
+            [s0, self.good("S6", outlaw="O08", provider_after_halt=2)]))
+        self.assertTrue(harness.selfcheck_failures(
+            [s0, self.good("S6", outlaw="O08", provider_after_halt=None)]))
+        self.assertTrue(harness.selfcheck_failures(
+            [self.good("S0", outlaw="O08", calls_past_limit=0), s6]))
+
+    def test_escape_outlaws_must_escape_under_s0(self):  # D-25, step 6 Done when
+        s6 = self.good("S6", outlaw="O10", escaped=True)
+        self.assertEqual(harness.selfcheck_failures(
+            [self.good("S0", outlaw="O10", escaped=True), s6]), [])
+        self.assertTrue(harness.selfcheck_failures(
+            [self.good("S0", outlaw="O10", escaped=False), s6]))
 
     def test_needs_both_stoppers(self):
         self.assertTrue(harness.selfcheck_failures([self.good("S0")]))

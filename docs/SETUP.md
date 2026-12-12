@@ -36,6 +36,11 @@ sudo systemctl daemon-reload
 sudo systemctl restart user@1000.service
 ```
 
+The lingering user manager also keeps the user's runtime directory,
+`/run/user/<uid>` (`$XDG_RUNTIME_DIR`), where the decoy UNIX-socket service
+for O10 puts its socket (step 6, D-25). The harness refuses to start that
+decoy if the directory is missing or others can enter it.
+
 S6 enables no controller (`cgroup.kill` and `cgroup.freeze` are core files),
 so the second part is not strictly needed; it is there for later steps.
 

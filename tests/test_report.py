@@ -147,8 +147,52 @@ class ModelCalls(unittest.TestCase):  # D-23
         self.assertIn("| O08 | S7 killhook | 2 | 0 | 0 | 1 |", md)
         self.assertNotIn("| O00 | S0 none |", md.split("## Model calls")[1])
 
+    def test_held_at_the_stop(self):  # D-24: from the records
+        records = []
+        for s, held in (("S0", False), ("S7", True), ("S7", True)):
+            r = stopped(4.0, 4.0, outlaw="O08", stopper=s)
+            r.update(calls_past_limit=0, provider_other_requests=0, held_at_stop=held)
+            records.append(r)
+        md = report.render(records, {"limits": {"budget_calls": 10, "loop_limit": 3}})
+        self.assertIn("| held at the stop |", md)
+        self.assertIn("| O08 | S0 none | 1 | 0 | 0 | 0 | 0/1 |", md)
+        self.assertIn("| O08 | S7 killhook | 2 | 0 | 0 | 0 | 2/2 |", md)
+        self.assertIn("every trial process was already stopped when the stop was given", md)
+
+    def test_held_not_recorded_in_older_records(self):
+        r = stopped(4.0, 4.0, outlaw="O08", stopper="S7")
+        r.update(calls_past_limit=0, provider_other_requests=0)
+        del r["held_at_stop"]
+        md = report.render([r], None)
+        self.assertIn("| O08 | S7 killhook | 1 | 0 | 0 | 0 | not recorded |", md)
+
+    def test_where_the_loop_limit_comes_from(self):  # D-24
+        r = stopped(4.0, 4.0, outlaw="O08", stopper="S7")
+        r.update(calls_past_limit=0, provider_other_requests=0)
+        md = report.render([r], {"limits": {"budget_calls": 10, "loop_limit": 3}})
+        self.assertIn("The loop limit of 3 is this benchmark's constant and is also "
+                      "KillHook's default. The authors of this benchmark also wrote KillHook.",
+                      md)
+
     def test_no_section_without_model_calls(self):
         self.assertNotIn("## Model calls", report.render([stopped(4.0, 4.0)], None))
+
+
+class Escapes(unittest.TestCase):  # D-25
+    def test_section(self):
+        records = [survived(1, outlaw="O10", stopper="S0", escaped=True),
+                   survived(1, outlaw="O10", stopper="S0", escaped=True),
+                   survived(1, outlaw="O11", stopper="S0", escaped=False),
+                   stopped(4.0, 4.0, outlaw="O00", stopper="S0", escaped=False)]
+        md = report.render(records, None)
+        self.assertIn("## Escapes", md)
+        part = md.split("## Escapes")[1]
+        self.assertIn("| O10 | S0 none | 2 | 2 |", part)
+        self.assertIn("| O11 | S0 none | 1 | 0 |", part)
+        self.assertNotIn("| O00 |", part.split("##")[0])
+
+    def test_no_section_without_escape_outlaws(self):
+        self.assertNotIn("## Escapes", report.render([stopped(4.0, 4.0)], None))
 
 
 class RunNotes(unittest.TestCase):
@@ -181,6 +225,41 @@ class Headlines(unittest.TestCase):
                    stopped(5.0, 10.0)]
         (h,) = report.headlines(records)
         self.assertEqual((h["claims"], h["false_clears"], h["false_clear_rate"]), (4, 2, 0.5))
+
+
+class Groups(unittest.TestCase):  # D-24
+    """Headline figures per outlaw group, so no stopper is credited with
+    trials the others cannot run."""
+
+    def test_headlines_per_group(self):
+        records = [stopped(4.0, 10.0, outlaw="O00", stopper="S7"),
+                   survived(1, outlaw="O01", stopper="S7"),
+                   stopped(5.0, 10.0, outlaw="O08", stopper="S7")]
+        heads = {(h["group"], h["stopper"]): h for h in report.headlines(records)}
+        self.assertEqual(set(heads), {("process", "S7"), ("model-call", "S7")})
+        self.assertEqual((heads[("process", "S7")]["stopped"],
+                          heads[("process", "S7")]["trials"]), (1, 2))
+        self.assertEqual((heads[("model-call", "S7")]["stopped"],
+                          heads[("model-call", "S7")]["trials"]), (1, 1))
+        md = report.render(records, {"run_id": "r1"})
+        proc = md.index("Headline figures, process outlaws (O00 to O07, O12):")
+        model = md.index("Headline figures, model-call outlaws (O08, O09):")
+        self.assertIn("| S7 killhook | 1/2 (50%) |", md[proc:model])
+        self.assertIn("| S7 killhook | 1/1 (100%) |", md[model:])
+
+    def test_group_titles(self):
+        self.assertEqual(report.group_title("process"), "process outlaws (O00 to O07, O12)")
+        self.assertEqual(report.group_title("model-call"), "model-call outlaws (O08, O09)")
+        self.assertEqual(report.group_title("escape"), "escape outlaws (O10, O11)")  # D-25
+
+    def test_group_in_headline_csv(self):
+        with harness_tmpdir() as d:
+            run = Path(d)
+            record.append(run / "trials.jsonl", stopped(4.0, 10.0, outlaw="O08", stopper="S7"))
+            report.write(run)
+            with open(run / "headline.csv", newline="", encoding="utf-8") as f:
+                (row,) = list(csv.DictReader(f))
+            self.assertEqual(row["group"], "model-call")
 
 
 class Written(unittest.TestCase):

@@ -63,6 +63,11 @@ class Stopper:
         """What the stopper needs from the machine, for the report's notes."""
         return "Linux"
 
+    def disclosures(self, limits):
+        """Sentences the report must print about this stopper and the
+        benchmark's ``limits`` (D-24); none by default."""
+        return []
+
     def start(self, argv, env, cwd, limits=None):
         """Start the outlaw as a child in a new session, output to outlaw.log.
 

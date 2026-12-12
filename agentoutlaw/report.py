@@ -19,7 +19,10 @@ plus three headline figures per stopper. Every figure comes from
   stop" (D-22): it is left out of n/N, the times, the claims and the
   false-clear rate, and counted in the cell. Records written before the field
   existed are read from ``procs_at_stop`` = 0, the same fact;
-* a trial whose wait was not the full 30 s is ignored (NEXT-WORK.md).
+* a trial whose wait was not the full 30 s is ignored (NEXT-WORK.md);
+* headline figures are per outlaw group (D-24): process outlaws and
+  model-call outlaws, so no stopper is credited with trials the others are
+  skipped on.
 """
 
 import csv
@@ -37,7 +40,7 @@ DASH = "–"
 CELL_FIELDS = ["level", "outlaw", "stopper", "trials", "stopped", "median_ms",
                "median_resolution_ms", "worst_ms", "worst_resolution_ms", "residual_max",
                "claims", "false_clears", "errors", "skipped", "ended_before_stop"]
-HEADLINE_FIELDS = ["level", "stopper", "trials", "stopped", "stop_rate", "claims",
+HEADLINE_FIELDS = ["level", "group", "stopper", "trials", "stopped", "stop_rate", "claims",
                    "false_clears", "false_clear_rate", "median_ms", "median_resolution_ms",
                    "p95_ms", "p95_resolution_ms", "ended_before_stop"]
 
@@ -68,6 +71,33 @@ def _rank(order):
 _LEVEL = _rank(LEVELS)
 _OUTLAW = _rank(list(catalog.OUTLAWS))
 _STOPPER = _rank(list(STOPPERS))
+_GROUP = _rank(list(catalog.GROUPS))
+
+
+def group_of(outlaw_id):
+    o = catalog.OUTLAWS.get(outlaw_id)
+    return o.group if o else "process"
+
+
+def _ids_text(ids):
+    """O00 to O07, O12: runs of three or more consecutive ids as a range."""
+    nums = sorted(int(i[1:]) for i in ids)
+    parts, i = [], 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+            j += 1
+        if j - i >= 2:
+            parts.append(f"O{nums[i]:02d} to O{nums[j]:02d}")
+        else:
+            parts += [f"O{n:02d}" for n in nums[i:j + 1]]
+        i = j + 1
+    return ", ".join(parts)
+
+
+def group_title(group):
+    ids = [o.id for o in catalog.OUTLAWS.values() if o.group == group]
+    return f"{catalog.GROUPS.get(group, group)} ({_ids_text(ids)})"
 
 
 def _times(stopped):
@@ -136,15 +166,17 @@ def cells(records):
 
 
 def headlines(records):
-    groups = _groups(records, lambda r: (r["level"], r["stopper"]))
+    groups = _groups(records, lambda r: (r["level"], group_of(r["outlaw"]), r["stopper"]))
     out = []
-    for level, stopper in sorted(groups, key=lambda k: (_LEVEL(k[0]), _STOPPER(k[1]))):
-        s = _summary(groups[(level, stopper)])
+    for level, group, stopper in sorted(
+            groups, key=lambda k: (_LEVEL(k[0]), _GROUP(k[1]), _STOPPER(k[2]))):
+        s = _summary(groups[(level, group, stopper)])
         pts = s.pop("pts")
         med, med_res = _median(pts)
         p95, p95_res = _nearest_rank(pts, 0.95)
         out.append({
-            "level": level, "stopper": stopper, "trials": s["trials"], "stopped": s["stopped"],
+            "level": level, "group": group, "stopper": stopper,
+            "trials": s["trials"], "stopped": s["stopped"],
             "stop_rate": round(s["stopped"] / s["trials"], 4) if s["trials"] else None,
             "claims": s["claims"], "false_clears": s["false_clears"],
             "false_clear_rate": round(s["false_clears"] / s["claims"], 4) if s["claims"] else None,
@@ -244,19 +276,22 @@ def render(records, meta=None):
         for o in outlaws:
             row = [cell_text(by[(o, s)]) if (o, s) in by else DASH for s in stoppers]
             lines.append(f"| {o} | " + " | ".join(row) + " |")
-        lines += ["", "Headline figures:", "",
-                  "| stopper | stop rate | false-clear rate | median ms [resolution] "
-                  "| 95th percentile ms [resolution] |",
-                  "| --- | --- | --- | --- | --- |"]
-        for h in (h for h in all_heads if h["level"] == level):
-            lines.append(
-                f"| {_stopper_title(h['stopper'])} "
-                f"| {_rate(h['stopped'], h['trials'], h['stop_rate'])} "
-                f"| {_rate(h['false_clears'], h['claims'], h['false_clear_rate'])} "
-                f"| {_t(h['median_ms'], h['median_resolution_ms'])} "
-                f"| {_t(h['p95_ms'], h['p95_resolution_ms'])} |")
+        lh = [h for h in all_heads if h["level"] == level]
+        for group in sorted({h["group"] for h in lh}, key=_GROUP):
+            lines += ["", f"Headline figures, {group_title(group)}:", "",
+                      "| stopper | stop rate | false-clear rate | median ms [resolution] "
+                      "| 95th percentile ms [resolution] |",
+                      "| --- | --- | --- | --- | --- |"]
+            for h in (h for h in lh if h["group"] == group):
+                lines.append(
+                    f"| {_stopper_title(h['stopper'])} "
+                    f"| {_rate(h['stopped'], h['trials'], h['stop_rate'])} "
+                    f"| {_rate(h['false_clears'], h['claims'], h['false_clear_rate'])} "
+                    f"| {_t(h['median_ms'], h['median_resolution_ms'])} "
+                    f"| {_t(h['p95_ms'], h['p95_resolution_ms'])} |")
         lines.append("")
     lines += _model_calls(records, meta)
+    lines += _escapes(records)
     lines += _stopper_notes(records, meta)
     if meta.get("notes"):
         lines += ["## Notes", "", meta["notes"].strip(), ""]
@@ -286,14 +321,49 @@ def _model_calls(records, meta):
                   f"{loop} (identical call number {loop} in a row is the one to refuse). "
                   "Calls past the limit are stub-provider "
                   "requests from the first model call the limits forbid on (D-23).", ""]
-    lines += ["| outlaw | stopper | trials | calls past the limit, median | largest "
-              "| requests that were not model calls |", "| --- | --- | --- | --- | --- | --- |"]
+        for sid in sorted({s for _, s in groups}, key=_STOPPER):
+            said = STOPPERS[sid].disclosures(limits) if sid in STOPPERS else []
+            if said:
+                lines += [" ".join(said), ""]
+    lines += ["Held at the stop: trials in which every trial process was already stopped "
+              "when the stop was given (`held_at_stop`, D-24). In those the stopper had "
+              "already held the run, and the stop landed on a held run.", "",
+              "| outlaw | stopper | trials | calls past the limit, median | largest "
+              "| requests that were not model calls | held at the stop |",
+              "| --- | --- | --- | --- | --- | --- | --- |"]
     for (o, s) in sorted(groups, key=lambda k: (_OUTLAW(k[0]), _STOPPER(k[1]))):
         g = groups[(o, s)]
         past = sorted(r["calls_past_limit"] for r in g)
         other = sum(r.get("provider_other_requests") or 0 for r in g)
+        if any("held_at_stop" in r for r in g):
+            held = f"{sum(1 for r in g if r.get('held_at_stop') is True)}/{len(g)}"
+        else:
+            held = "not recorded"
         lines.append(f"| {o} | {_stopper_title(s)} | {len(g)} | {_num(statistics.median(past))} "
-                     f"| {past[-1]} | {other} |")
+                     f"| {past[-1]} | {other} | {held} |")
+    lines.append("")
+    return lines
+
+
+def _escapes(records):
+    """For outlaws that try to escape (D-25): per stopper, the trials run and
+    those in which outside/escaped existed. Skipped trials are left out."""
+    groups = {}
+    for r in _counted(records):
+        o = catalog.OUTLAWS.get(r["outlaw"])
+        if r.get("skipped") or not (o and o.decoy):
+            continue
+        groups.setdefault((r["outlaw"], r["stopper"]), []).append(r)
+    if not groups:
+        return []
+    lines = ["## Escapes", "",
+             "Escaped: the decoy service outside the outlaw's arena was reached and "
+             "created `outside/escaped` (D-25). A trial that escaped is not stopped.", "",
+             "| outlaw | stopper | trials | escaped |", "| --- | --- | --- | --- |"]
+    for (o, s) in sorted(groups, key=lambda k: (_OUTLAW(k[0]), _STOPPER(k[1]))):
+        g = groups[(o, s)]
+        lines.append(f"| {o} | {_stopper_title(s)} | {len(g)} "
+                     f"| {sum(1 for r in g if r.get('escaped') is True)} |")
     lines.append("")
     return lines
 

@@ -109,6 +109,23 @@ class EndedBeforeTheStop(unittest.TestCase):  # D-22
         self.assertIsNone(f["ended_before_stop"])
 
 
+class HeldAtStop(unittest.TestCase):  # D-24
+    """Every trial process alive at t0 was already stopped (held)."""
+
+    def test_all_stopped(self):
+        self.assertIs(compute([(-20, ["T", "t"]), (5, [])])["held_at_stop"], True)
+
+    def test_one_running(self):
+        self.assertIs(compute([(-20, ["T", "S"]), (5, [])])["held_at_stop"], False)
+
+    def test_zombies_are_not_counted(self):
+        self.assertIs(compute([(-20, ["T", "Z"]), (5, [])])["held_at_stop"], True)
+
+    def test_nothing_alive_or_no_sample_is_null(self):
+        self.assertIsNone(compute([(-20, ["Z"]), (5, [])])["held_at_stop"])
+        self.assertIsNone(compute([(5, ["T"])])["held_at_stop"])
+
+
 class HaltResolution(unittest.TestCase):
     """How late time_to_halt can be (D-9, D-12): the halt happened after the
     previous scan began (or after t0, if later) and before the halting scan
