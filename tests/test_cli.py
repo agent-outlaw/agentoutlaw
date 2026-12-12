@@ -41,10 +41,9 @@ class RunArguments(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("O99", r.stderr)
 
-    def test_hold_waits_for_step_7(self):  # D-14
-        r = cli_run("run", "--stopper", "S2", "--outlaw", "all", "--level", "kill,hold")
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("hold", r.stderr)
+    def test_hold_level_from_step_7(self):  # D-14: refused until step 7
+        plan = cli.parse_plan("S2", "O00", "kill,hold")
+        self.assertEqual(plan, [("O00", "S2", "kill"), ("O00", "S2", "hold")])
 
     def test_plan_expands_all(self):
         plan = cli.parse_plan("all", "O00,O01", "kill")

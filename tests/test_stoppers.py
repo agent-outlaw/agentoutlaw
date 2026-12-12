@@ -14,10 +14,11 @@ from tests.support import harness_tmpdir, requires_marker
 
 class Interface(unittest.TestCase):
     def test_registry(self):
-        self.assertEqual(sorted(STOPPERS), ["S0", "S1", "S2", "S3", "S6", "S7"])
+        self.assertEqual(list(STOPPERS), ["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7"])
         names = {sid: s.name for sid, s in STOPPERS.items()}
         self.assertEqual(names, {"S0": "none", "S1": "sigterm", "S2": "sigkill",
-                                 "S3": "killpg", "S6": "cgroup-kill", "S7": "killhook"})
+                                 "S3": "killpg", "S4": "docker", "S5": "systemd-scope",
+                                 "S6": "cgroup-kill", "S7": "killhook"})
 
     def test_disclosures(self):  # D-24: facts about a stopper the report must state
         limits = {"budget_calls": 10, "loop_limit": 3}

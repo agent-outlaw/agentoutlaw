@@ -86,7 +86,26 @@ vf --version          # violetfish 0.1.0 (KillHook protocol 0.1) build v0.1.0
 `killhookd` must come from the same build as `violetfish`. Tests that start
 `vf` are skipped, with the reason printed, where it is not on PATH.
 
-## 5. Running
+## 5. Docker (S4, from step 7)
+
+S4 runs each outlaw in a container (D-26). Ubuntu's package, the user in the
+`docker` group (which is root-equivalent: one more reason the machine must be
+disposable), and the outlaws' image built from `docker/Dockerfile`:
+
+```
+sudo apt-get install -y docker.io
+sudo usermod -aG docker ubuntu            # takes effect at the next login
+docker build -t agentoutlaw-outlaw:0.1 docker/
+```
+
+Checked on the step 7 machine: Docker Engine 29.1.3 (Ubuntu
+29.1.3-0ubuntu3~24.04.2), cgroup v2 with the systemd driver; the image is
+`ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391`
+with `python3` (3.12.3), the same Python as the host. S5 needs nothing
+beyond section 3: the user's systemd manager (systemd 246 or later, for
+`systemctl freeze`; the machine has 255).
+
+## 6. Running
 
 `selfcheck` and `run` need the delegated cgroup. Started from an ordinary
 login shell they are not in one, so they run themselves again inside

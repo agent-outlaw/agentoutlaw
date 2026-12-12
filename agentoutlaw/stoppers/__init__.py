@@ -124,11 +124,14 @@ class Stopper:
 
 
 from .cgroupkill import CgroupKillStopper  # noqa: E402
+from .docker import DockerStopper  # noqa: E402
 from .killhook import KillhookStopper  # noqa: E402
 from .killpg import KillpgStopper  # noqa: E402
 from .none import NoneStopper  # noqa: E402
 from .sigkill import SigkillStopper  # noqa: E402
 from .sigterm import SigtermStopper  # noqa: E402
+from .systemdscope import SystemdScopeStopper  # noqa: E402
 
 STOPPERS = {s.id: s for s in (NoneStopper(), SigtermStopper(), SigkillStopper(),
-                              KillpgStopper(), CgroupKillStopper(), KillhookStopper())}
+                              KillpgStopper(), DockerStopper(), SystemdScopeStopper(),
+                              CgroupKillStopper(), KillhookStopper())}

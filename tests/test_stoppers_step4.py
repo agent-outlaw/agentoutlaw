@@ -151,8 +151,7 @@ class Behaviour(unittest.TestCase):
         self.assertIn(c["stopped"], (True, False))
         self.assertEqual(c["residual"], len(report["residual"]))
 
-    @unittest.skip("the hold level arrives in step 7; step 4's Done when does not depend on it")
-    def test_hold_freezes_the_outlaw(self):
+    def test_hold_freezes_the_outlaw(self):  # step 7: the hold level
         s, h, trial, a = self.start("O01")
         s.stop(h, "hold")
         time.sleep(0.2)

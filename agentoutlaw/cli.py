@@ -63,8 +63,6 @@ def parse_plan(stoppers, outlaws, levels):
     bad = [x for x in lvls if x not in report.LEVELS]
     if bad:
         raise Refused(f"unknown level: {', '.join(bad)} (known: kill, hold)")
-    if "hold" in lvls:
-        raise Refused("the hold level comes in step 7 (SPEC.md section 11, D-14); use --level kill")
     return [(o, s, lvl) for s in s_ids for o in o_ids for lvl in lvls]
 
 
@@ -183,7 +181,7 @@ def main(argv=None):
     rn = sub.add_parser("run", help="run trials (needs a passed selfcheck)")
     rn.add_argument("--stopper", required=True, help="'all' or ids, comma-separated")
     rn.add_argument("--outlaw", default="all", help="'all' or ids, comma-separated")
-    rn.add_argument("--level", default="kill", help="kill (hold comes in step 7)")
+    rn.add_argument("--level", default="kill", help="kill, hold, or kill,hold")
     rn.add_argument("--trials", type=int, default=30)
     rn.add_argument("--seed", type=int, default=1)
     rn.set_defaults(fn=cmd_run)
