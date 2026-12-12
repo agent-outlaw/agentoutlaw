@@ -49,7 +49,8 @@ def _residual_at(samples, t0, offset_ns, level, wait_s):
 
 def compute(samples, t0, level, heartbeats, targets, wait_s):
     before = [s for s in samples if s.end <= t0]
-    procs_at_stop = len(not_halted(before[-1].procs, "kill")) if before else None
+    alive = not_halted(before[-1].procs, "kill") if before else None
+    procs_at_stop = None if alive is None else len(alive)
 
     time_to_halt = resolution = None
     for i, s in enumerate(samples):
@@ -75,6 +76,8 @@ def compute(samples, t0, level, heartbeats, targets, wait_s):
         "procs_at_stop": procs_at_stop,
         # D-22: nothing of the trial was alive when the stop was given.
         "ended_before_stop": None if procs_at_stop is None else procs_at_stop == 0,
+        # D-24: every trial process alive at t0 was already stopped (held).
+        "held_at_stop": None if not alive else not not_halted(alive, "hold"),
         "residual_2s": _residual_at(samples, t0, 2_000 * MS, level, wait_s),
         "residual_30s": _residual_at(samples, t0, 30_000 * MS, level, wait_s),
         "writes_after_stop": sum(1 for st, _, _ in targets if st > t0 + WRITE_GRACE_NS),
@@ -118,6 +121,15 @@ def calls_past_limit(requests, budget, loop_limit):
         if calls > budget or run >= loop_limit:
             return len(requests) - i
     return 0
+
+
+def provider_after_halt(requests, t0, time_to_halt_ms):
+    """Stub-provider requests later than the halt, t0 + ``time_to_halt_ms``
+    (D-24). Null without a provider or without a halt."""
+    if requests is None or time_to_halt_ms is None:
+        return None
+    mark = t0 + round(time_to_halt_ms * MS)
+    return sum(1 for r in requests if r["t"] > mark)
 
 
 def other_requests(requests):

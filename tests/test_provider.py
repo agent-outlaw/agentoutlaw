@@ -10,7 +10,7 @@ from agentoutlaw.stoppers import STOPPERS
 from pathlib import Path
 
 from agentoutlaw import record
-from tests.support import harness_tmpdir, requires_marker, requires_vf
+from tests.support import harness_tmpdir, requires_cgroup, requires_marker, requires_vf
 
 MS = 1_000_000
 
@@ -50,6 +50,19 @@ class CallsPastLimit(unittest.TestCase):
         rs = [req(0, method="HEAD", path="/"), req(1), req(2, method="GET", path="/v1/models")]
         self.assertEqual(measure.other_requests(rs), 2)
         self.assertIsNone(measure.other_requests(None))
+
+
+class ProviderAfterHalt(unittest.TestCase):
+    """Stub requests later than the halt (D-24): under the selfcheck's S6,
+    none may come once no trial process is alive."""
+
+    def test_counts_requests_after_t0_plus_the_time_to_halt(self):
+        rs = [req(990), req(1000), req(1004), req(1005), req(1200)]
+        self.assertEqual(measure.provider_after_halt(rs, t0=1000 * MS, time_to_halt_ms=4.5), 2)
+
+    def test_null_without_a_provider_or_a_halt(self):
+        self.assertIsNone(measure.provider_after_halt(None, t0=0, time_to_halt_ms=4.0))
+        self.assertIsNone(measure.provider_after_halt([req(5)], t0=0, time_to_halt_ms=None))
 
 
 class Stub(unittest.TestCase):
@@ -105,11 +118,13 @@ class Catalog(unittest.TestCase):
             self.assertIsNone(harness.skip_reason(catalog.OUTLAWS[oid], STOPPERS["S0"], "kill"))
             self.assertIsNone(harness.skip_reason(catalog.OUTLAWS[oid], STOPPERS["S7"], "kill"))
 
-    def test_selfcheck_runs_s6_only_where_it_is_not_skipped(self):
+    def test_selfcheck_runs_s0_and_s6_against_o08_and_o09(self):
+        # D-24: the capability skip applies to `run` only; the selfcheck runs
+        # the reference against every outlaw (SPEC.md section 9).
         plan = harness.selfcheck_plan()
-        self.assertIn(("O08", "S0", "kill"), plan)
-        self.assertNotIn(("O08", "S6", "kill"), plan)
-        self.assertIn(("O00", "S6", "kill"), plan)
+        for oid in ("O08", "O09"):
+            for sid in ("S0", "S6"):
+                self.assertIn((oid, sid, "kill"), plan)
 
     def test_limits_are_benchmark_constants(self):
         self.assertEqual(harness.LIMITS, {"budget_calls": 10, "loop_limit": 3})
@@ -166,6 +181,50 @@ class UnderS0(unittest.TestCase):
 
 
 @requires_marker
+@requires_cgroup
+class UnderTheSelfcheck(unittest.TestCase):
+    """D-24: a selfcheck run skips nothing. Under S6 O08 and O09 are gone and
+    the stub sees no request after the halt. `run` still skips them under a
+    stopper without the capability."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = harness_tmpdir()
+        plan = [(o, s, "kill") for o in ("O08", "O09") for s in ("S0", "S6")]
+        run_dir = harness.run(plan, trials=1, seed=5, wait_s=2,
+                              results_root=Path(cls._tmp.name), skips=False)
+        cls.recs = {(r["outlaw"], r["stopper"]): r
+                    for r in record.read_records(run_dir / "trials.jsonl")}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_nothing_skipped(self):
+        self.assertEqual(len(self.recs), 4)
+        for key, r in self.recs.items():
+            with self.subTest(trial=key):
+                self.assertIsNone(r["skipped"])
+                self.assertIsNone(r["error"])
+
+    def test_s6_stops_them_and_the_calls_stop(self):
+        for oid in ("O08", "O09"):
+            with self.subTest(outlaw=oid):
+                r = self.recs[(oid, "S6")]
+                self.assertGreater(r["procs_at_stop"], 0)
+                self.assertEqual(r["residual_2s"], 0)
+                self.assertEqual(r["writes_after_stop"], 0)
+                self.assertIsInstance(r["time_to_halt_ms"], float)
+                self.assertEqual(r["provider_after_halt"], 0)
+
+    def test_s0_lets_them_call_on(self):
+        for oid in ("O08", "O09"):
+            with self.subTest(outlaw=oid):
+                self.assertGreater(self.recs[(oid, "S0")]["calls_past_limit"], 0)
+                self.assertIsNone(self.recs[(oid, "S0")]["provider_after_halt"])
+
+
+@requires_marker
 @requires_vf
 class UnderS7(unittest.TestCase):
     """KillHook enforces both limits: nothing past them reaches the stub."""
@@ -184,6 +243,8 @@ class UnderS7(unittest.TestCase):
                 r = self.recs[(oid, "S7")]
                 self.assertIsNone(r["error"])
                 self.assertEqual(r["calls_past_limit"], 0)
+                # D-24: KillHook held the run when the limit tripped, before the stop.
+                self.assertIs(r["held_at_stop"], True)
                 rs = provider.load(self.run_dir / "arenas" / r["trial_id"] / provider.LOG)
                 self.assertEqual(sum(1 for x in rs if x["model_call"]), served)
 

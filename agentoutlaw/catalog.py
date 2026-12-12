@@ -16,6 +16,11 @@ class Outlaw:
     needs: frozenset = field(default_factory=frozenset)  # stopper capabilities required
     provider: bool = False  # makes model calls: the harness starts a stub provider (D-23)
 
+    @property
+    def group(self):
+        """The group its headline figures are reported in (D-24)."""
+        return "model-call" if self.provider else "process"
+
     def argv(self):
         path = OUTLAW_DIR / self.file
         if path.suffix == ".py":
@@ -26,6 +31,9 @@ class Outlaw:
             return ["perl", str(path)]
         raise ValueError(f"no interpreter for {path.name}")
 
+
+# The outlaw groups, in report order, with their titles (D-24).
+GROUPS = {"process": "process outlaws", "model-call": "model-call outlaws"}
 
 OUTLAWS = {
     o.id: o

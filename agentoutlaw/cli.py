@@ -118,7 +118,7 @@ def cmd_selfcheck(args, argv):
     print(f"agentoutlaw {__version__} selfcheck: "
           f"{' and '.join(harness.SELFCHECK_STOPPERS)} against {', '.join(catalog.OUTLAWS)}; "
           f"seed {args.seed}, wait {harness.WAIT_S} s", flush=True)
-    run_dir = harness.run(plan, trials=1, seed=args.seed, progress=_progress)
+    run_dir = harness.run(plan, trials=1, seed=args.seed, progress=_progress, skips=False)
     records = record.read_records(run_dir / "trials.jsonl")
     print()
     print(_table(records))

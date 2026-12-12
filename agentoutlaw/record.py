@@ -34,9 +34,11 @@ FIELDS = [
 # NEXT-WORK.md. `ended_before_stop`: no trial process was alive at the stop.
 # `claim_raw`: what the stopper's tool said, as `claim` read it.
 # `provider_other_requests`: stub-provider requests that were not model calls (D-23).
+# `provider_after_halt`: stub-provider requests later than the halt (D-24).
+# `held_at_stop`: every trial process alive at the stop was already stopped (D-24).
 EXTRA_FIELDS = ["wait_s", "start_to_heartbeat_ms", "observer_median_gap_ms",
                 "halt_resolution_ms", "ended_before_stop", "claim_raw",
-                "provider_other_requests"]
+                "provider_other_requests", "provider_after_halt", "held_at_stop"]
 
 
 def new():

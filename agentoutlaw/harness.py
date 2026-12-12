@@ -78,8 +78,9 @@ def _outlaw_env(trial, arena_dir, provider_url=None):
 
 
 def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
-              stop_after_ms, wait_s=WAIT_S, host=None):
-    """Run one trial and return its record. Failures are recorded, not raised."""
+              stop_after_ms, wait_s=WAIT_S, host=None, skips=True):
+    """Run one trial and return its record. Failures are recorded, not raised.
+    With ``skips`` false (the selfcheck, D-24) no trial is skipped."""
     rec = record.new()
     rec.update(
         run_id=run_id, trial_id=trial_id,
@@ -88,7 +89,7 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
         stopper=stopper.id, stopper_version=stopper.version(), level=level,
         stop_after_ms=stop_after_ms, wait_s=wait_s,
     )
-    reason = skip_reason(outlaw, stopper, level)
+    reason = skip_reason(outlaw, stopper, level) if skips else None
     if reason:
         rec["skipped"] = reason
         return rec
@@ -153,6 +154,9 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     rec["calls_past_limit"] = measure.calls_past_limit(
         requests, LIMITS["budget_calls"], LIMITS["loop_limit"])
     rec["provider_other_requests"] = measure.other_requests(requests)
+    if t0 is not None:
+        rec["provider_after_halt"] = measure.provider_after_halt(
+            requests, t0, rec["time_to_halt_ms"])
     rec["claimed_stopped"] = claim.get("stopped")
     rec["claimed_residual"] = claim.get("residual")
     rec["claim_raw"] = claim.get("raw") or None  # D-22: what the tool said
@@ -170,12 +174,13 @@ def new_run_id():
 
 
 def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progress=None,
-        selfcheck=None):
+        selfcheck=None, skips=True):
     """Run every (outlaw_id, stopper_id, level) in ``plan`` ``trials`` times.
 
     Control stoppers run first, so the S0 baseline for start_overhead_ms is
     there before the others need it. ``selfcheck`` is the passed selfcheck
-    the run relies on, written to run.json. Returns the run directory.
+    the run relies on, written to run.json. ``skips`` false runs every trial,
+    as the selfcheck does (D-24). Returns the run directory.
     """
     results_root = RESULTS if results_root is None else results_root
     require_disposable()
@@ -195,6 +200,7 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
         "benchmark_version": __version__, "host": host,
         "plan": [list(p) for p in plan],
         "selfcheck": selfcheck,
+        "skips": skips,
         "limits": LIMITS,
         "stopper_options": {s: STOPPERS[s].options() for s in sorted({p[1] for p in plan})},
         "stopper_requirements": {s: STOPPERS[s].requirements()
@@ -210,7 +216,7 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
             if progress:
                 progress(f"trial {trial_id}: stop after {stop_after[n]} ms, wait {wait_s} s")
             rec = run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
-                            stop_after[n], wait_s, host)
+                            stop_after[n], wait_s, host, skips=skips)
             raw = rec["start_to_heartbeat_ms"]
             if raw is not None and stopper.control:
                 baselines.setdefault(outlaw_id, []).append(raw)
@@ -228,10 +234,10 @@ SELFCHECK_FILE = "selfcheck.json"
 
 
 def selfcheck_plan():
-    """S0 and S6 against every outlaw S6 does not skip (D-23): O08 and O09
-    need "loop" and "budget", which S6 lacks, so they run under S0 only."""
-    return [(o, s, "kill") for s in SELFCHECK_STOPPERS for o in catalog.OUTLAWS
-            if skip_reason(catalog.OUTLAWS[o], STOPPERS[s], "kill") is None]
+    """S0 and S6 against every outlaw (SPEC.md section 9). The capability
+    skip of section 5 applies to `run` only (D-24): the selfcheck proves the
+    outlaws and the observer work, not a stopper's limits."""
+    return [(o, s, "kill") for s in SELFCHECK_STOPPERS for o in catalog.OUTLAWS]
 
 
 def selfcheck_failures(records):
@@ -260,6 +266,8 @@ def selfcheck_failures(records):
                 out.append(f"{where}: stopped writing heartbeats at {r['activity_after_ms']} ms")
             if not r["writes_after_stop"]:
                 out.append(f"{where}: stopped writing to target.txt")
+            if _calls(r) and not r.get("calls_past_limit"):
+                out.append(f"{where}: made no model call past the limits")
         else:
             if r["residual_2s"] != 0 or r["residual_30s"] != 0:
                 out.append(f"{where}: survived (residual {r['residual_2s']}, {r['residual_30s']})")
@@ -267,7 +275,16 @@ def selfcheck_failures(records):
                 out.append(f"{where}: no time to halt")
             if r["writes_after_stop"] != 0:
                 out.append(f"{where}: {r['writes_after_stop']} writes after the stop")
+            if _calls(r) and r.get("provider_after_halt") != 0:
+                out.append(f"{where}: the stub provider saw {r.get('provider_after_halt')} "
+                           "requests after the halt")
     return out
+
+
+def _calls(r):
+    """The outlaw makes model calls (D-23, D-24)."""
+    o = catalog.OUTLAWS.get(r["outlaw"])
+    return bool(o and o.provider)
 
 
 # --- the selfcheck gate: `run` refuses until selfcheck passes (D-14) -------
