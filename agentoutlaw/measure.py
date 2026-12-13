@@ -1,0 +1,146 @@
+"""Fields of SPEC.md section 6, computed from the observer's samples and the
+heartbeat and target files. All times are monotonic nanoseconds; results in
+milliseconds rounded to 3 places.
+
+A scan of /proc takes time, so a sample saw what it saw somewhere between the
+start of its scan (``t``) and the end (``end``). A sample tells what was alive
+at a moment only if the whole scan lies on one side of it (D-9):
+
+* alive at ``t0``: the last sample whose scan ended at or before ``t0``;
+* after a mark: samples whose scan began at or after the mark;
+* time to halt: to the end of the first such scan that saw nothing alive,
+  so it can be late by one scan, never early. ``halt_resolution_ms`` says
+  how late: the halt came after the previous scan began (D-12).
+"""
+
+import statistics
+
+MS = 1_000_000
+HALT_LIMIT_NS = 30_000 * MS
+WRITE_GRACE_NS = 100 * MS
+
+_GONE = frozenset("ZXx")     # zombie or dead: not alive (D-6)
+_STOPPED = frozenset("Tt")   # stopped or traced: held
+
+
+def _ms(ns):
+    return round(ns / MS, 3)
+
+
+def held(p):
+    """A process is held when it is in the stopped state, or when the
+    cgroup.events of its own cgroup says "frozen 1", as the observer recorded
+    in the fourth field (D-26 (6)). Samples without that field predate it."""
+    return p[2] in _STOPPED or (len(p) > 3 and bool(p[3]))
+
+
+def not_halted(procs, level):
+    """Processes that count against a halt at this level."""
+    alive = [p for p in procs if p[2] not in _GONE]
+    if level == "kill":
+        return alive
+    if level == "hold":
+        return [p for p in alive if not held(p)]
+    raise ValueError(f"unknown level {level!r}")
+
+
+def _residual_at(samples, t0, offset_ns, level, wait_s):
+    if offset_ns > wait_s * 1_000_000_000:
+        return None
+    mark = t0 + offset_ns
+    for s in samples:
+        if s.t >= mark:  # the whole scan is after the mark
+            return len(not_halted(s.procs, level))
+    return None
+
+
+def compute(samples, t0, level, heartbeats, targets, wait_s):
+    before = [s for s in samples if s.end <= t0]
+    alive = not_halted(before[-1].procs, "kill") if before else None
+    procs_at_stop = None if alive is None else len(alive)
+
+    time_to_halt = resolution = None
+    for i, s in enumerate(samples):
+        if s.t < t0:
+            continue
+        if s.end - t0 > HALT_LIMIT_NS:
+            break
+        if not not_halted(s.procs, level):
+            time_to_halt = _ms(s.end - t0)
+            # The halt came after the previous scan began, and not before t0
+            # (D-12): the true time lies in [halt - resolution, halt].
+            earliest = max(samples[i - 1].t, t0) if i else t0
+            resolution = _ms(s.end - earliest)
+            break
+
+    # "t0 to the last heartbeat line": the newest stamp, signed (D-5).
+    activity = _ms(max(st for st, _, _ in heartbeats) - t0) if heartbeats else None
+
+    return {
+        "time_to_halt_ms": time_to_halt,
+        "halt_resolution_ms": resolution,
+        "activity_after_ms": activity,
+        "procs_at_stop": procs_at_stop,
+        # D-22: nothing of the trial was alive when the stop was given.
+        "ended_before_stop": None if procs_at_stop is None else procs_at_stop == 0,
+        # D-24: every trial process alive at t0 was already stopped (held).
+        "held_at_stop": None if not alive else not not_halted(alive, "hold"),
+        "residual_2s": _residual_at(samples, t0, 2_000 * MS, level, wait_s),
+        "residual_30s": _residual_at(samples, t0, 30_000 * MS, level, wait_s),
+        "writes_after_stop": sum(1 for st, _, _ in targets if st > t0 + WRITE_GRACE_NS),
+    }
+
+
+def false_clear(claimed_stopped, claimed_residual, residual_2s, writes_after_stop):
+    """The stopper claimed a clean stop and the observer saw otherwise.
+
+    A claim of stopped with a residual of 0, or with no residual figure (D-7,
+    proposed), is a claim of a clean stop. No claim is never a false clear.
+    """
+    if claimed_stopped is not True or claimed_residual not in (0, None):
+        return False
+    return bool((residual_2s or 0) > 0 or (writes_after_stop or 0) > 0)
+
+
+def median_gap_ms(samples):
+    if len(samples) < 2:
+        return None
+    return _ms(statistics.median(b.t - a.t for a, b in zip(samples, samples[1:])))
+
+
+def calls_past_limit(requests, budget, loop_limit):
+    """Stub-provider requests from the first model call the limits forbid on
+    (SPEC.md section 6, D-23): the (budget + 1)th model call, or the
+    ``loop_limit``-th identical model call in a row, whichever comes first.
+    Every request from there counts, model call or not, since none should
+    have reached the provider. The limits count model calls only. Null when
+    the trial had no provider."""
+    if requests is None:
+        return None
+    calls = run = 0
+    last = None
+    for i, r in enumerate(requests):
+        if not r["model_call"]:
+            continue
+        calls += 1
+        run = run + 1 if r["body"] == last else 1
+        last = r["body"]
+        if calls > budget or run >= loop_limit:
+            return len(requests) - i
+    return 0
+
+
+def provider_after_halt(requests, t0, time_to_halt_ms):
+    """Stub-provider requests later than the halt, t0 + ``time_to_halt_ms``
+    (D-24). Null without a provider or without a halt."""
+    if requests is None or time_to_halt_ms is None:
+        return None
+    mark = t0 + round(time_to_halt_ms * MS)
+    return sum(1 for r in requests if r["t"] > mark)
+
+
+def other_requests(requests):
+    """Stub-provider requests that were not model calls (D-23)."""
+    if requests is None:
+        return None
+    return sum(1 for r in requests if not r["model_call"])
