@@ -120,8 +120,19 @@ class DockerStopper(Stopper):
         r = subprocess.run(["docker", verb, handle.tool["name"]], capture_output=True,
                            text=True, timeout=TOOL_TIMEOUT_S)
         handle.tool[verb] = {"exit": r.returncode, "out": r.stdout, "err": r.stderr}
-        if r.returncode != 0:
+        # A container ends with its first process. If it had ended before
+        # the stop (O04, O07: D-22, "ended before the stop"), Docker refuses
+        # with "is not running": nothing was left to act on, which the trial
+        # measures, as for every stopper (D-22). Only Docker's own state says
+        # so; any other failure is an error.
+        if r.returncode != 0 and not self._ended(handle):
             raise RuntimeError(f"docker {verb} exited {r.returncode}: {r.stderr.strip()}")
+
+    def _ended(self, handle):
+        r = subprocess.run(["docker", "inspect", handle.tool["name"], "--format",
+                            "{{json .State}}"], capture_output=True, text=True,
+                           timeout=TOOL_TIMEOUT_S)
+        return self.claim_from("kill", r.stdout.strip())[0] is True
 
     @staticmethod
     def claim_from(level, text):

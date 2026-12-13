@@ -7,6 +7,7 @@ stop or hold it; they are skipped, with the reason, where the tool is absent.
 
 import json
 import os
+import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -162,6 +163,41 @@ class Docker(Base):
 
     def test_hold(self):
         self.check_hold("S4")
+
+    def ended(self):
+        """O07 under S4: its top process, the container's first, exits at
+        once, so the container ends with everything in it before any stop
+        (D-22: "ended before the stop"). Wait until Docker says so."""
+        a = arena_mod.create(self.base, f"S4-ended-{len(self.handles)}")
+        trial = f"test/{a.name}"
+        arena_mod.write_trial(a, trial)
+        env = {"PATH": os.environ["PATH"], "HOME": str(a), "LANG": "C.UTF-8", ARENA_VAR: str(a)}
+        s = STOPPERS["S4"]
+        h = s.start(catalog.OUTLAWS["O07"].argv(), env, a)
+        self.handles.append((s, h))
+        deadline = time.monotonic() + 15
+        while s.claim_from("kill", self._inspect(h))[0] is not True:
+            self.assertLess(time.monotonic(), deadline, "the container did not end")
+            time.sleep(0.05)
+        self.assertEqual(observer.live_pids(trial), [])
+        return s, h
+
+    @staticmethod
+    def _inspect(h):
+        return subprocess.run(["docker", "inspect", h.tool["name"], "--format",
+                               "{{json .State}}"], capture_output=True, text=True).stdout
+
+    def test_a_stop_after_the_container_ended_is_an_outcome(self):
+        # Docker answers "is not running" with exit 1: the stop found nothing
+        # to act on, which the trial measures, as under S7 (D-22); not an error.
+        for level, verb, claimed in (("kill", "kill", True), ("hold", "pause", False)):
+            with self.subTest(level=level):
+                s, h = self.ended()
+                s.stop(h, level)
+                self.assertNotEqual(h.tool[verb]["exit"], 0)
+                self.assertIn("not running", h.tool[verb]["err"])
+                c = s.claim(h)
+                self.assertIs(c["stopped"], claimed, c["raw"])
 
 
 @requires_marker
