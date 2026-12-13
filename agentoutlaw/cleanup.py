@@ -50,7 +50,7 @@ def kill_trial(trial, timeout_s=10.0, pause_s=0.01):
     deadline = time.monotonic() + timeout_s
     remaining = []
     while time.monotonic() < deadline:
-        remaining = [(pid, start) for pid, start, state in Scanner(trial).scan()
+        remaining = [(pid, start) for pid, start, state, *_ in Scanner(trial).scan()
                      if state not in "ZXx"]
         if not remaining:
             quiet += 1

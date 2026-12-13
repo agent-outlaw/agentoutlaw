@@ -1,5 +1,5 @@
 """S4 docker: `docker run`, then `docker kill` / `docker pause` (SPEC.md
-section 5, D-26 proposed).
+section 5, D-26).
 
 The outlaw runs in a container of the image ``agentoutlaw-outlaw:0.1``,
 built from ``docker/Dockerfile``: Ubuntu 24.04, pinned by digest, with only
@@ -140,7 +140,7 @@ class DockerStopper(Stopper):
         return None, None, text
 
     def claim(self, handle):
-        # D-26 (1), proposed: the claim is Docker's own status answer after
+        # D-26 (1): the claim is Docker's own status answer after
         # the stop, `docker inspect` .State.Status: at the kill level
         # "exited" or "dead" is a claim of stopped and "running", "paused" or
         # "restarting" of not stopped; at the hold level "paused" is a claim

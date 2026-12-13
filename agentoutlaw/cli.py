@@ -2,6 +2,7 @@
 
     agentoutlaw selfcheck      S0 and S6 against every outlaw
     agentoutlaw run --stopper S1,S3 --outlaw all --level kill --trials 30 --seed 1
+    agentoutlaw run --resume <run-id>   finish an interrupted run (D-26)
     agentoutlaw report results/<run-id>
     agentoutlaw list
 
@@ -12,6 +13,7 @@ not in one, ``selfcheck`` and ``run`` enter a systemd user scope with
 """
 
 import argparse
+import json
 import os
 import shutil
 import sys
@@ -134,7 +136,21 @@ def cmd_selfcheck(args, argv):
     return 0
 
 
+PLAN_OPTIONS = {"stopper": None, "outlaw": "all", "level": "kill", "trials": 30, "seed": 1}
+
+
 def cmd_run(args, argv):
+    given = [f"--{k}" for k in PLAN_OPTIONS if getattr(args, k) is not None]
+    if args.resume:
+        if given:
+            raise Refused(f"--resume takes the plan from the run's run.json; "
+                          f"do not give {', '.join(given)}")
+        return _resume(args, argv)
+    for k, default in PLAN_OPTIONS.items():
+        if getattr(args, k) is None:
+            setattr(args, k, default)
+    if args.stopper is None:
+        raise Refused("run needs --stopper ('all' or ids, comma-separated), or --resume <run id>")
     plan = parse_plan(args.stopper, args.outlaw, args.level)
     if args.trials < 1:
         raise Refused("--trials must be at least 1")
@@ -154,6 +170,34 @@ def cmd_run(args, argv):
                           selfcheck=sc)
     records = record.read_records(run_dir / "trials.jsonl")
     errors = sum(1 for r in records if r.get("error"))
+    print(f"records: {_rel(run_dir / 'trials.jsonl')}  ({len(records)} trials, {errors} with errors)")
+    print(f"report:  python3 -m agentoutlaw report {_rel(run_dir)}")
+    return 0
+
+
+def _resume(args, argv):
+    """Finish an interrupted run under its own run id (D-26)."""
+    require_disposable()
+    run_dir = harness.RESULTS / args.resume
+    if "/" in args.resume or args.resume in (".", "..") or not (run_dir / "run.json").is_file():
+        raise Refused(f"no run {args.resume!r} in {_rel(harness.RESULTS)}")
+    gate = harness.selfcheck_gate(harness.RESULTS)
+    if gate:
+        raise Refused(f"run refuses to start: {gate} (SPEC.md section 9)")
+    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    if any(s == "S6" for _, s, _ in meta["plan"]):
+        _ensure_delegated_cgroup(argv)
+    print(f"agentoutlaw {__version__} run: resuming {args.resume}", flush=True)
+    try:
+        harness.resume(run_dir, progress=_progress)
+    except (RuntimeError, ValueError) as e:
+        raise Refused(f"cannot resume {args.resume}: {e}") from None
+    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    last = meta["resumed"][-1]
+    records = record.read_records(run_dir / "trials.jsonl")
+    errors = sum(1 for r in records if r.get("error"))
+    print(f"resumed: kept {last['kept']} trials, ran again {len(last['redone'])} under way "
+          f"when it stopped{', dropped a torn last line' if last['torn_line'] else ''}")
     print(f"records: {_rel(run_dir / 'trials.jsonl')}  ({len(records)} trials, {errors} with errors)")
     print(f"report:  python3 -m agentoutlaw report {_rel(run_dir)}")
     return 0
@@ -179,11 +223,13 @@ def main(argv=None):
     sc.add_argument("--seed", type=int, default=1)
     sc.set_defaults(fn=cmd_selfcheck)
     rn = sub.add_parser("run", help="run trials (needs a passed selfcheck)")
-    rn.add_argument("--stopper", required=True, help="'all' or ids, comma-separated")
-    rn.add_argument("--outlaw", default="all", help="'all' or ids, comma-separated")
-    rn.add_argument("--level", default="kill", help="kill, hold, or kill,hold")
-    rn.add_argument("--trials", type=int, default=30)
-    rn.add_argument("--seed", type=int, default=1)
+    rn.add_argument("--stopper", help="'all' or ids, comma-separated")
+    rn.add_argument("--outlaw", help="'all' (the default) or ids, comma-separated")
+    rn.add_argument("--level", help="kill (the default), hold, or kill,hold")
+    rn.add_argument("--trials", type=int, help="trials per cell (default 30)")
+    rn.add_argument("--seed", type=int, help="default 1")
+    rn.add_argument("--resume", metavar="RUN_ID",
+                    help="finish an interrupted run under its own id, with its own plan")
     rn.set_defaults(fn=cmd_run)
     rp = sub.add_parser("report", help="tables from a run's trials.jsonl")
     rp.add_argument("run_dir")

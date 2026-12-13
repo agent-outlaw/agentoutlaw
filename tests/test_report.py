@@ -286,6 +286,24 @@ class Written(unittest.TestCase):
                 self.assertEqual(len(list(csv.DictReader(f))), 2)
 
 
+class Resumed(unittest.TestCase):  # D-26
+    def test_a_resumed_run_says_so(self):
+        meta = {"resumed": [{"utc": "2026-12-13T01:00:00+00:00", "kept": 7,
+                             "redone": ["007-O01-S2-kill"], "torn_line": False},
+                            {"utc": "2026-12-13T02:00:00+00:00", "kept": 9,
+                             "redone": [], "torn_line": True}]}
+        md = report.render([stopped(4.0, 10.0, stopper="S2")], meta)
+        self.assertIn("The run stopped and was resumed under the same run id 2 times "
+                      "(D-26): at 2026-12-13T01:00:00+00:00, 7 trials kept, "
+                      "007-O01-S2-kill run again from the start; at "
+                      "2026-12-13T02:00:00+00:00, 9 trials kept, none under way, "
+                      "a torn last line dropped.", md)
+
+    def test_a_run_never_resumed_says_nothing(self):
+        md = report.render([stopped(4.0, 10.0, stopper="S2")], {})
+        self.assertNotIn("resumed", md)
+
+
 class StopperNotes(unittest.TestCase):
     """The notes name, for every stopper in the run, its version, what it
     needs from the kernel, and every option its adapter passes (SPEC.md
@@ -309,6 +327,12 @@ class StopperNotes(unittest.TestCase):
         meta = {"stopper_capability_docs": {"S2": {"kill": "kill(2): SIGKILL cannot be caught"}}}
         md = report.render([stopped(4.0, 10.0, stopper="S2")], meta)
         self.assertIn("Claims kill: kill(2): SIGKILL cannot be caught.", md)
+
+    def test_a_stoppers_own_notes(self):  # D-26
+        meta = {"stopper_notes": {"S5": ["Kill sends SIGKILL, not the default.",
+                                         "At the default O01 survives."]}}
+        md = report.render([stopped(4.0, 10.0, stopper="S5")], meta)
+        self.assertIn("Kill sends SIGKILL, not the default. At the default O01 survives.", md)
 
     def test_notes_without_run_json(self):
         md = report.render([stopped(4.0, 10.0, stopper="S2")], None)

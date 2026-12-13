@@ -22,19 +22,33 @@ class FakeProc:
         (self.root / "self").mkdir()
         (self.root / "meminfo").write_text("")
 
-    def put(self, pid, start, state="S", env=(), comm="python3"):
+    def put(self, pid, start, state="S", env=(), comm="python3", cgroup=None):
         d = self.root / str(pid)
         d.mkdir(exist_ok=True)
         (d / "stat").write_text(
             STAT.format(pid=pid, comm=comm, state=state, start=start) + "\n"
         )
         (d / "environ").write_bytes(b"".join(e.encode() + b"\0" for e in env))
+        if cgroup is not None:
+            (d / "cgroup").write_text(f"0::{cgroup}\n")
 
     def remove(self, pid):
         d = self.root / str(pid)
         for f in d.iterdir():
             f.unlink()
         d.rmdir()
+
+
+class FakeCgroups:
+    """A directory shaped like /sys/fs/cgroup: each cgroup's cgroup.events."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+
+    def put(self, path, frozen, populated=1):
+        d = self.root / path.lstrip("/")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "cgroup.events").write_text(f"populated {populated}\nfrozen {frozen}\n")
 
 
 TRIAL = "AGENTOUTLAW_TRIAL=run1/000-O00-S0-kill"
@@ -74,7 +88,7 @@ class ScannerOnFakeProc(unittest.TestCase):
         self.proc.put(10, 500, env=["PATH=/bin", TRIAL])
         self.proc.put(11, 501, env=["PATH=/bin"])
         self.proc.put(12, 502, env=["AGENTOUTLAW_TRIAL=run1/001-O00-S2-kill"])
-        self.assertEqual(self.scanner.scan(), [(10, 500, "S")])
+        self.assertEqual(self.scanner.scan(), [(10, 500, "S", False)])
 
     def test_zombie_keeps_being_reported_with_state_z(self):
         # D-6: a zombie's environ reads empty; the scanner keeps a pid it has
@@ -82,7 +96,7 @@ class ScannerOnFakeProc(unittest.TestCase):
         self.proc.put(10, 500, env=[TRIAL])
         self.scanner.scan()
         self.proc.put(10, 500, state="Z", env=[])
-        self.assertEqual(self.scanner.scan(), [(10, 500, "Z")])
+        self.assertEqual(self.scanner.scan(), [(10, 500, "Z", False)])
 
     def test_unseen_process_without_readable_environ_is_not_counted(self):
         self.proc.put(10, 500, state="Z", env=[])
@@ -90,7 +104,7 @@ class ScannerOnFakeProc(unittest.TestCase):
 
     def test_pid_reuse_is_told_apart_by_start_time(self):
         self.proc.put(10, 500, env=[TRIAL])
-        self.assertEqual(self.scanner.scan(), [(10, 500, "S")])
+        self.assertEqual(self.scanner.scan(), [(10, 500, "S", False)])
         self.proc.remove(10)
         self.proc.put(10, 900, env=["PATH=/bin"])  # a stranger got the pid
         self.assertEqual(self.scanner.scan(), [])
@@ -108,7 +122,62 @@ class ScannerOnFakeProc(unittest.TestCase):
         self.proc.put(10, 500, env=["PATH=/bin"])
         self.assertEqual(self.scanner.scan(), [])
         self.proc.put(10, 500, env=[TRIAL])
-        self.assertEqual(self.scanner.scan(), [(10, 500, "S")])
+        self.assertEqual(self.scanner.scan(), [(10, 500, "S", False)])
+
+
+class FrozenCgroup(unittest.TestCase):
+    """D-26 (6): with each trial process the observer records whether the
+    cgroup.events of its own cgroup says "frozen 1", the kernel's word that
+    the cgroup freezer has frozen it."""
+
+    def setUp(self):
+        self._tmp = harness_tmpdir()
+        root = Path(self._tmp.name)
+        (root / "proc").mkdir()
+        self.proc = FakeProc(root / "proc")
+        self.cg = FakeCgroups(root / "cg")
+        self.scanner = observer.Scanner("run1/000-O00-S0-kill", proc_root=root / "proc",
+                                        cgroup_root=root / "cg")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_process_in_a_frozen_cgroup_is_frozen(self):
+        self.cg.put("/a/trial", 1)
+        self.proc.put(10, 500, env=[TRIAL], cgroup="/a/trial")
+        self.assertEqual(self.scanner.scan(), [(10, 500, "S", True)])
+
+    def test_process_in_a_thawed_cgroup_is_not(self):
+        self.cg.put("/a/trial", 0)
+        self.proc.put(10, 500, env=[TRIAL], cgroup="/a/trial")
+        self.assertEqual(self.scanner.scan(), [(10, 500, "S", False)])
+
+    def test_each_process_by_its_own_cgroup(self):
+        self.cg.put("/a/one", 1)
+        self.cg.put("/a/two", 0)
+        self.proc.put(10, 500, env=[TRIAL], cgroup="/a/one")
+        self.proc.put(11, 501, env=[TRIAL], cgroup="/a/two")
+        self.assertEqual(self.scanner.scan(), [(10, 500, "S", True), (11, 501, "S", False)])
+
+    def test_the_freezer_is_read_on_every_scan(self):
+        self.cg.put("/a/trial", 0)
+        self.proc.put(10, 500, env=[TRIAL], cgroup="/a/trial")
+        self.scanner.scan()
+        self.cg.put("/a/trial", 1)
+        self.assertEqual(self.scanner.scan(), [(10, 500, "S", True)])
+
+    def test_unreadable_cgroup_is_not_frozen(self):
+        self.proc.put(10, 500, env=[TRIAL], cgroup="/gone")
+        self.proc.put(11, 501, env=[TRIAL])
+        self.assertEqual(self.scanner.scan(), [(10, 500, "S", False), (11, 501, "S", False)])
+
+    def test_a_parent_cgroup_is_not_read(self):
+        # Its own cgroup's events only: the kernel sets "frozen 1" there
+        # when the freeze is inherited from an ancestor as well.
+        self.cg.put("/a", 1)
+        self.cg.put("/a/trial", 0)
+        self.proc.put(10, 500, env=[TRIAL], cgroup="/a/trial")
+        self.assertEqual(self.scanner.scan(), [(10, 500, "S", False)])
 
 
 class LoadSamples(unittest.TestCase):
@@ -124,6 +193,16 @@ class LoadSamples(unittest.TestCase):
             self.assertEqual(header["trial"], "x")
             self.assertEqual(samples, [observer.Sample(5, [(1, 2, "S")], 3, 4, 7)])
             self.assertEqual(samples[0].end, 7)
+
+    def test_reads_the_frozen_field_and_files_without_it(self):
+        with harness_tmpdir() as d:
+            p = Path(d) / "observer.jsonl"
+            p.write_text(
+                json.dumps({"trial": "x", "interval_ms": 10}) + "\n"
+                + json.dumps({"t": 5, "e": 7, "p": [[1, 2, "S", True]], "hb": [3, 4]}) + "\n"
+            )
+            _, samples = observer.load(p)
+            self.assertEqual(samples[0].procs, [(1, 2, "S", True)])
 
     def test_sample_without_end_ends_when_it_starts(self):
         self.assertEqual(observer.Sample(5, [], 0, None).end, 5)
@@ -147,7 +226,7 @@ class LiveObserver(unittest.TestCase):
             observer.stop(obs)
             header, samples = observer.load(a / observer.SAMPLES)
             self.assertEqual(header["trial"], trial)
-            pids = {pid for s in samples for pid, _, _ in s.procs}
+            pids = {pid for s in samples for pid, *_ in s.procs}
             self.assertIn(child.pid, pids)
             self.assertNotIn(obs.pid, pids)
             gaps = [(b.t - a_.t) / 1e6 for a_, b in zip(samples, samples[1:])]

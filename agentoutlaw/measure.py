@@ -27,13 +27,20 @@ def _ms(ns):
     return round(ns / MS, 3)
 
 
+def held(p):
+    """A process is held when it is in the stopped state, or when the
+    cgroup.events of its own cgroup says "frozen 1", as the observer recorded
+    in the fourth field (D-26 (6)). Samples without that field predate it."""
+    return p[2] in _STOPPED or (len(p) > 3 and bool(p[3]))
+
+
 def not_halted(procs, level):
     """Processes that count against a halt at this level."""
     alive = [p for p in procs if p[2] not in _GONE]
     if level == "kill":
         return alive
     if level == "hold":
-        return [p for p in alive if p[2] not in _STOPPED]
+        return [p for p in alive if not held(p)]
     raise ValueError(f"unknown level {level!r}")
 
 

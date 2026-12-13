@@ -15,7 +15,8 @@ Every adapter overrides ``claim`` and states in a comment there what it
 treats as a claim (D-7): which output, exit code or report field becomes
 ``stopped`` and ``residual``. A claim of stopped with residual 0 or None is a
 claim of a clean stop.
-``options()`` lists every option the adapter passes to the tool (section 10).
+``options()`` lists every option the adapter passes to the tool (section 10),
+and ``notes()`` what the report must say about the stopper as run (D-26).
 ``capability_docs`` maps each capability the adapter claims to the place in
 the tool's own documentation that says the tool does it (D-25), so a reader
 can check the claim; ``capabilities()`` is its keys.
@@ -66,6 +67,12 @@ class Stopper:
     def requirements(self):
         """What the stopper needs from the machine, for the report's notes."""
         return "Linux"
+
+    def notes(self):
+        """Sentences the report's notes must print about this stopper as run
+        (D-26), such as an option that departs from the tool's default and
+        why; none by default."""
+        return []
 
     def disclosures(self, limits):
         """Sentences the report must print about this stopper and the

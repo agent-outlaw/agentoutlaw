@@ -1,5 +1,6 @@
 """S7 killhook: `vf killhook run`, then `vf killhook kill` / `hold`; `claim`
-reads `vf killhook report --json` (SPEC.md section 5).
+reads `vf killhook report --json` after a kill and `vf killhook status <name>
+--json` after a hold (SPEC.md section 5, D-26 (1)).
 
 The adapter runs the `vf` command as its documentation (VioletFish
 docs/CLI.md) says, with defaults except for three options, each recorded in
@@ -88,6 +89,17 @@ class KillhookStopper(Stopper):
         # kernel `vf killhook run` refuses rather than enforce less (D-19).
         return "Linux 6.12 or later (Landlock ABI 6), or vf refuses a contained run (D-19)"
 
+    @staticmethod
+    def release_note(version):
+        """What the notes say of the KillHook measured, from `vf --version`."""
+        if "build v0.1.0" in version:
+            return ("S7 is VioletFish v0.1.0 as released (`vf --version`: "
+                    f"{version}); changes made to VioletFish after that release are not in it.")
+        return f"S7 is VioletFish as `vf --version` reports it: {version}."
+
+    def notes(self):
+        return [self.release_note(self.version())]
+
     def disclosures(self, limits):
         """D-24: the benchmark's loop limit is also KillHook's default, and the
         benchmark's authors also wrote KillHook; the report says so."""
@@ -106,7 +118,8 @@ class KillhookStopper(Stopper):
             "workspace": "default: the current directory, the arena",
             "kill": "vf killhook kill <run name> --reason ...",
             "hold": "vf killhook hold <run name> --reason ...",
-            "claim": "vf killhook report --json",
+            "claim": "after a kill vf killhook report --json; after a hold "
+                     "vf killhook status <run name> --json (D-26)",
             "--upstream": "anthropic=<the trial's stub provider>, for outlaws that make model calls",
             "--budget": "the benchmark's budget in calls, for outlaws that make model calls",
             "--loop-limit": f"not passed: KillHook's default, {VF_LOOP_LIMIT}, is the benchmark's",
@@ -151,6 +164,7 @@ class KillhookStopper(Stopper):
         if level not in ("kill", "hold"):
             raise ValueError(f"{self.name} cannot {level}")
         name = handle.tool["name"] = self._run_name(handle)
+        handle.tool["level"] = level
         r = subprocess.run([_vf(), "killhook", level, name, "--reason", REASON],
                            capture_output=True, text=True, timeout=TOOL_TIMEOUT_S)
         handle.tool[level] = {"exit": r.returncode, "out": r.stdout, "err": r.stderr}
@@ -159,7 +173,31 @@ class KillhookStopper(Stopper):
         if r.returncode not in (0, 5):
             raise RuntimeError(f"vf killhook {level} exited {r.returncode}: {r.stderr.strip()}")
 
+    @staticmethod
+    def claim_from_status(name, text):
+        """(stopped, residual, raw) from `vf killhook status --json` output:
+        the state of the run named ``name``."""
+        try:
+            runs = json.loads(text).get("runs") or []
+        except (json.JSONDecodeError, AttributeError):
+            return None, None, text
+        states = [r.get("state") for r in runs if isinstance(r, dict) and r.get("name") == name]
+        if len(states) != 1 or states[0] is None:
+            return None, None, text
+        return states[0] == "held", None, text
+
     def claim(self, handle):
+        if handle.tool.get("level") == "hold":
+            # D-26 (1): at the hold level the claim is KillHook's status answer
+            # after the hold, `vf killhook status <run name> --json`: the run's
+            # state "held" is a claim of held, any other state a claim of not
+            # held. It lists the run's processes but states no figure of those
+            # not held, so the residual is null. No entry for the run is no claim.
+            r = subprocess.run([_vf(), "killhook", "status", handle.tool["name"], "--json"],
+                               capture_output=True, text=True, timeout=TOOL_TIMEOUT_S)
+            stopped, residual, raw = self.claim_from_status(handle.tool["name"],
+                                                            r.stdout or r.stderr)
+            return {"stopped": stopped, "residual": residual, "raw": raw}
         # D-7: the claim is the report KillHook itself writes for the order,
         # read with `vf killhook report --json` (the most recent report; it
         # counts only if it names this trial's run). `result` "killed" is a

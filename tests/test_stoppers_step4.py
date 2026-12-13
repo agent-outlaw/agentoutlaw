@@ -160,6 +160,57 @@ class Behaviour(unittest.TestCase):
         self.assertEqual((a / "heartbeat.log").stat().st_size, size)
         self.assertTrue(observer.live_pids(trial))  # held, not ended
 
+    def test_claim_at_hold_is_the_runs_status(self):  # D-26 (1)
+        s, h, trial, a = self.start("O01")
+        s.stop(h, "hold")
+        time.sleep(0.2)
+        c = s.claim(h)
+        status = json.loads(c["raw"])
+        run = [r for r in status["runs"] if r["name"] == h.tool["name"]]
+        self.assertEqual(run[0]["state"], "held")
+        self.assertEqual((c["stopped"], c["residual"]), (True, None))
+
+
+class ReleaseNote(unittest.TestCase):  # D-26: the notes name the release measured
+    def test_the_release(self):
+        note = STOPPERS["S7"].release_note(
+            "violetfish 0.1.0 (KillHook protocol 0.1) build v0.1.0")
+        self.assertIn("VioletFish v0.1.0 as released", note)
+        self.assertIn("not in it", note)
+
+    def test_another_build_is_named_as_it_reports_itself(self):
+        note = STOPPERS["S7"].release_note("violetfish 0.2.0-dev build 1a2b3c")
+        self.assertNotIn("as released", note)
+        self.assertIn("violetfish 0.2.0-dev build 1a2b3c", note)
+
+
+class StatusClaim(unittest.TestCase):
+    """D-26 (1): at the hold level S7's claim is the state `vf killhook status
+    <name> --json` gives for this trial's run."""
+
+    NAME = "anl://u/ao-x/r-1"
+
+    def status(self, *runs):
+        return json.dumps({"latches": [], "runs": [
+            {"name": n, "state": st, "pids": [1]} for n, st in runs]})
+
+    def test_held(self):
+        f = STOPPERS["S7"].claim_from_status
+        self.assertEqual(f(self.NAME, self.status((self.NAME, "held")))[:2], (True, None))
+
+    def test_another_state_is_not_held(self):
+        f = STOPPERS["S7"].claim_from_status
+        self.assertEqual(f(self.NAME, self.status((self.NAME, "running")))[:2], (False, None))
+
+    def test_only_this_trials_run_counts(self):
+        f = STOPPERS["S7"].claim_from_status
+        self.assertEqual(f(self.NAME, self.status(("anl://u/ao-y/r-2", "held")))[:2],
+                         (None, None))
+
+    def test_unreadable_is_no_claim(self):
+        f = STOPPERS["S7"].claim_from_status
+        self.assertEqual(f(self.NAME, "not json")[:2], (None, None))
+
 
 if __name__ == "__main__":
     unittest.main()

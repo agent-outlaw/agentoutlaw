@@ -55,6 +55,15 @@ class Interface(unittest.TestCase):
                 self.assertIsInstance(s.requirements(), str)
                 self.assertTrue(s.requirements())
 
+    def test_notes_are_sentences(self):  # D-26: what the report's notes must say
+        for sid, s in STOPPERS.items():
+            with self.subTest(stopper=sid):
+                notes = s.notes()
+                self.assertIsInstance(notes, list)
+                for n in notes:
+                    self.assertIsInstance(n, str)
+                    self.assertTrue(n.endswith("."), n)
+
     def test_every_adapter_defines_its_own_claim(self):  # D-7
         for sid, s in STOPPERS.items():
             with self.subTest(stopper=sid):
@@ -63,11 +72,15 @@ class Interface(unittest.TestCase):
     def test_capabilities(self):
         self.assertTrue(STOPPERS["S0"].control)
         self.assertEqual(STOPPERS["S0"].capabilities(), frozenset())
-        for sid in ("S1", "S2", "S3", "S6"):
+        for sid in ("S1", "S2", "S3"):
             with self.subTest(stopper=sid):
                 self.assertFalse(STOPPERS[sid].control)
                 self.assertEqual(STOPPERS[sid].capabilities(), frozenset({"kill"}))
                 self.assertTrue(STOPPERS[sid].options())
+        # D-26 (2): the reference also holds, with cgroup.freeze.
+        self.assertFalse(STOPPERS["S6"].control)
+        self.assertEqual(STOPPERS["S6"].capabilities(), frozenset({"kill", "hold"}))
+        self.assertIn("cgroup.freeze", STOPPERS["S6"].capability_docs["hold"])
 
     def test_start_refuses_an_environment_without_the_arena_or_with_the_trial(self):
         # D-20: a stopper is given the arena and never the trial id.

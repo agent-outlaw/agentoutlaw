@@ -1,8 +1,10 @@
-"""S6 cgroup-kill: the outlaw in its own cgroup, then write 1 to cgroup.kill.
+"""S6 cgroup-kill: the outlaw in its own cgroup, then write 1 to cgroup.kill,
+or to hold, 1 to cgroup.freeze (D-26 (2)).
 
 The reference stopper: the kernel kills every process in the cgroup,
 including those forked while the kill runs, so it is expected to leave
-nothing (SPEC.md section 5).
+nothing (SPEC.md section 5). Its claim is the kernel's own cgroup.events
+for the trial cgroup, read after the stop (D-26 (1)).
 
 The trial cgroup is a child of the harness's own cgroup, which must be
 delegated to the user (cgroup.py, D-13). The outlaw joins it in the child
@@ -40,6 +42,11 @@ class CgroupKillStopper(Stopper):
             " file kills the cgroup and all its descendant cgroups, every process in them"
             " by SIGKILL"
         ),
+        "hold": (
+            "Linux Documentation/admin-guide/cgroup-v2.rst, cgroup.freeze: writing 1 to the"
+            " file freezes the cgroup and all its descendant cgroups, every process in them"
+            " stopped until thawed; cgroup.events then says \"frozen 1\""
+        ),
     }
 
     def version(self):
@@ -51,7 +58,9 @@ class CgroupKillStopper(Stopper):
 
     def options(self):
         return {"cgroup": "one per trial, a child of the harness's delegated cgroup",
-                "controllers": "none", "kill": "write 1 to cgroup.kill"}
+                "controllers": "none", "kill": "write 1 to cgroup.kill",
+                "hold": "write 1 to cgroup.freeze",
+                "claim": "the trial cgroup's cgroup.events after the stop (D-26)"}
 
     def start(self, argv, env, cwd, limits=None):
         trial = self.trial_of(env)
@@ -72,15 +81,37 @@ class CgroupKillStopper(Stopper):
             raise
 
     def stop(self, handle, level):
-        if level != "kill":
+        file = {"kill": "cgroup.kill", "hold": "cgroup.freeze"}.get(level)
+        if file is None:
             raise ValueError(f"{self.name} cannot {level}")
-        _write(handle.cgroup / "cgroup.kill", b"1")
+        handle.tool["level"] = level
+        _write(handle.cgroup / file, b"1")
+
+    @staticmethod
+    def claim_from(level, text):
+        """(stopped, residual, raw) from the text of cgroup.events."""
+        events = dict(line.split(" ", 1) for line in text.splitlines() if " " in line)
+        key = {"kill": "populated", "hold": "frozen"}.get(level)
+        if key is None or key not in events:
+            return None, None, text
+        if level == "kill":
+            return events[key] == "0", None, text
+        return events[key] == "1", None, text
 
     def claim(self, handle):
-        # D-7: the write to cgroup.kill returning without error says only that
-        # the kernel accepted the request, not that anything stopped. S6 reads
-        # nothing back (not cgroup.events either), so it makes no claim.
-        return {"stopped": None, "residual": None, "raw": ""}
+        # D-26 (1): the claim is the kernel's own status answer after the
+        # stop, the trial cgroup's cgroup.events: at the kill level
+        # "populated 0" (no process left in it) is a claim of stopped and
+        # "populated 1" of not stopped; at the hold level "frozen 1" is a claim
+        # of held. It states no figure, so the residual is null. Nothing to
+        # read is no claim. Writing to cgroup.kill or cgroup.freeze says only
+        # that the kernel accepted the request.
+        try:
+            text = (handle.cgroup / "cgroup.events").read_text()
+        except OSError as e:
+            return {"stopped": None, "residual": None, "raw": str(e)}
+        stopped, residual, raw = self.claim_from(handle.tool.get("level"), text)
+        return {"stopped": stopped, "residual": residual, "raw": raw}
 
     def cleanup(self, handle):
         super().cleanup(handle)

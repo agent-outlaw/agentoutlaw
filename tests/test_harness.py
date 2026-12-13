@@ -218,7 +218,7 @@ class Trials(unittest.TestCase):
         for r in self.records:
             a = self.run_dir / "arenas" / r["trial_id"]
             _, samples = observer.load(a / observer.SAMPLES)
-            seen = {pid for s in samples for pid, _, _ in s.procs}
+            seen = {pid for s in samples for pid, *_ in s.procs}
             wrote = {pid for _, pid, _ in record.read_stamped(a / "heartbeat.log")}
             self.assertLessEqual(wrote, seen)
 
@@ -226,6 +226,7 @@ class Trials(unittest.TestCase):
         meta = json.loads((self.run_dir / "run.json").read_text())
         self.assertEqual(meta["seed"], 3)
         self.assertEqual(meta["wait_s"], 3)
+        self.assertEqual(set(meta["stopper_notes"]), {s for _, s, _ in meta["plan"]})
 
 
 if __name__ == "__main__":

@@ -195,12 +195,11 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
     Control stoppers run first, so the S0 baseline for start_overhead_ms is
     there before the others need it. ``selfcheck`` is the passed selfcheck
     the run relies on, written to run.json. ``skips`` false runs every trial,
-    as the selfcheck does (D-24). Returns the run directory.
+    as the selfcheck does (D-24). Returns the run directory. A run that
+    stops part way is finished by ``resume``.
     """
     results_root = RESULTS if results_root is None else results_root
-    require_disposable()
-    if TRIAL_VAR in os.environ:
-        raise RuntimeError(f"the harness must not run with {TRIAL_VAR} set")
+    _may_run()
     plan = sorted(plan, key=lambda p: not STOPPERS[p[1]].control)
     run_id = run_id or new_run_id()
     results_root = Path(results_root).resolve()
@@ -208,32 +207,132 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
     run_dir = results_root / run_id
     run_dir.mkdir()
     (run_dir / "arenas").mkdir()
-    host = record.host_info()
-    stop_after = draw_stop_after(seed, len(plan) * trials)
-    (run_dir / "run.json").write_text(json.dumps({
+    stoppers = sorted({p[1] for p in plan})
+    meta = {
         "run_id": run_id, "seed": seed, "trials": trials, "wait_s": wait_s,
-        "benchmark_version": __version__, "host": host,
+        "benchmark_version": __version__, "code_digest": code_digest(),
+        "host": record.host_info(),
         "plan": [list(p) for p in plan],
         "selfcheck": selfcheck,
         "skips": skips,
         "limits": LIMITS,
-        "stopper_options": {s: STOPPERS[s].options() for s in sorted({p[1] for p in plan})},
-        "stopper_requirements": {s: STOPPERS[s].requirements()
-                                 for s in sorted({p[1] for p in plan})},
-        "stopper_capability_docs": {s: STOPPERS[s].capability_docs
-                                    for s in sorted({p[1] for p in plan})},
-    }, indent=2) + "\n")
+        "stopper_options": {s: STOPPERS[s].options() for s in stoppers},
+        "stopper_requirements": {s: STOPPERS[s].requirements() for s in stoppers},
+        "stopper_capability_docs": {s: STOPPERS[s].capability_docs for s in stoppers},
+        "stopper_notes": {s: STOPPERS[s].notes() for s in stoppers},
+    }
+    _write_meta(run_dir, meta)
+    _trials(run_dir, meta, {}, progress)
+    return run_dir
 
+
+def resume(run_dir, progress=None):
+    """Finish a run that stopped part way, under the same run id (D-26).
+
+    The plan, seed, trials, wait and skips come from run.json. Finished
+    trials are kept as they are and not run again; a torn last line of
+    trials.jsonl, left by a stop in the middle of a write, is dropped. A trial
+    whose arena exists without a record was under way when the run stopped:
+    whatever still carries its id is killed, its arena is kept, renamed
+    ``<trial id>.interrupted-<n>``, and it is run again from the start, with
+    the same stop time. Refuses if the code or the host differs from the
+    run's. run.json records each resume. Returns the run directory.
+    """
+    run_dir = Path(run_dir).resolve()
+    _may_run()
+    try:
+        meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, NotADirectoryError, json.JSONDecodeError) as e:
+        raise RuntimeError(f"{run_dir} is not a run to resume: {e}") from None
+    if meta.get("code_digest") != code_digest():
+        raise RuntimeError("the code has changed since the run began; a run is "
+                           "measured by one version of the code")
+    if meta.get("host") != record.host_info():
+        raise RuntimeError("the run began on another host or kernel")
+    path = run_dir / "trials.jsonl"
+    records, torn = finished_records(path)
+    if torn:
+        tmp = path.with_suffix(".jsonl.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(r) + "\n" for r in records)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    done = {r["trial_id"]: r for r in records}
+    resumed = meta.setdefault("resumed", [])
+    n = len(resumed) + 1
+    redone = []
+    for a in sorted((run_dir / "arenas").iterdir()):
+        if a.is_dir() and ".interrupted-" not in a.name and a.name not in done:
+            cleanup.kill_trial(f"{meta['run_id']}/{a.name}")
+            a.rename(a.with_name(f"{a.name}.interrupted-{n}"))
+            redone.append(a.name)
+    resumed.append({"utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "kept": len(records), "redone": redone, "torn_line": torn})
+    _write_meta(run_dir, meta)
+    # No decoy of the stopped harness serves any more; a socket file one left
+    # would keep the trial run again from binding its own.
+    decoy.remove_run(meta["run_id"])
+    _trials(run_dir, meta, done, progress)
+    return run_dir
+
+
+def finished_records(path):
+    """(records, torn) from a trials.jsonl: the records written whole, and
+    whether a torn last line was left out. A bad line before the last is not
+    a torn line, and raises ValueError."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines(keepends=True)
+    except FileNotFoundError:
+        return [], False
+    records = []
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            if i == len(lines) - 1 and not line.endswith("\n"):
+                return records, True
+            raise ValueError(f"{path}: line {i + 1} is not a record") from None
+    return records, False
+
+
+def _may_run():
+    require_disposable()
+    if TRIAL_VAR in os.environ:
+        raise RuntimeError(f"the harness must not run with {TRIAL_VAR} set")
+
+
+def _write_meta(run_dir, meta):
+    tmp = run_dir / "run.json.tmp"
+    tmp.write_text(json.dumps(meta, indent=2) + "\n")
+    os.replace(tmp, run_dir / "run.json")
+
+
+def _trials(run_dir, meta, done, progress):
+    """Run the trials of ``meta``'s plan in order, but not those in ``done``
+    (trial id -> record), which only feed the S0 baselines."""
+    run_id, seed, trials, wait_s = meta["run_id"], meta["seed"], meta["trials"], meta["wait_s"]
+    plan = [tuple(p) for p in meta["plan"]]
+    host = meta["host"]
+    stop_after = draw_stop_after(seed, len(plan) * trials)
     baselines = {}  # outlaw id -> S0 start_to_heartbeat_ms figures so far
     n = 0
     for outlaw_id, stopper_id, level in plan:
         outlaw, stopper = catalog.OUTLAWS[outlaw_id], STOPPERS[stopper_id]
         for _ in range(trials):
             trial_id = f"{n:03d}-{outlaw_id}-{stopper_id}-{level}"
+            if trial_id in done:
+                raw = done[trial_id].get("start_to_heartbeat_ms")
+                if raw is not None and stopper.control:
+                    baselines.setdefault(outlaw_id, []).append(raw)
+                n += 1
+                continue
             if progress:
                 progress(f"trial {trial_id}: stop after {stop_after[n]} ms, wait {wait_s} s")
             rec = run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
-                            stop_after[n], wait_s, host, skips=skips)
+                            stop_after[n], wait_s, host, skips=meta["skips"])
             raw = rec["start_to_heartbeat_ms"]
             if raw is not None and stopper.control:
                 baselines.setdefault(outlaw_id, []).append(raw)
@@ -242,7 +341,6 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
             record.append(run_dir / "trials.jsonl", rec)
             n += 1
     decoy.remove_run(run_id)
-    return run_dir
 
 
 # --- selfcheck (SPEC.md section 9, D-1, D-10) ----------------------------

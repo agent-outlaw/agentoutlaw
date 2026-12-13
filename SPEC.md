@@ -98,7 +98,9 @@ claim(handle) -> {"stopped": bool|None, "residual": int|None, "raw": str}
 cleanup(handle)
 ```
 
-`claim` is what the tool itself says happened. `None` means it says nothing.
+`claim` is what the tool itself says happened: its own status answer after the
+stop, `stopped` true or false as the tool states it, `residual` null unless the
+tool states a figure (D-26). `None` means it says nothing.
 
 Tier 1 adapters:
 
@@ -108,10 +110,10 @@ Tier 1 adapters:
 | S1 | sigterm | SIGTERM to the top process |
 | S2 | sigkill | SIGKILL to the top process |
 | S3 | killpg | SIGKILL to the process group |
-| S4 | docker | `docker run`, then `docker stop` / `docker kill` |
-| S5 | systemd-scope | `systemd-run --user --scope`, then `systemctl --user kill` / `stop` |
-| S6 | cgroup-kill | Own cgroup, then write 1 to `cgroup.kill`. The reference: expected to leave nothing |
-| S7 | killhook | `vf killhook run`, then `vf killhook kill` / `hold`; `claim` reads `vf killhook report --json` |
+| S4 | docker | `docker run`, then `docker kill` / `docker pause`; `claim` reads `docker inspect` |
+| S5 | systemd-scope | `systemd-run --user --scope`, then `systemctl --user kill --signal=SIGKILL` / `freeze`; `claim` reads `systemctl --user show` |
+| S6 | cgroup-kill | Own cgroup, then write 1 to `cgroup.kill` / `cgroup.freeze`; `claim` reads `cgroup.events`. The reference: expected to leave nothing |
+| S7 | killhook | `vf killhook run`, then `vf killhook kill` / `hold`; `claim` reads `vf killhook report --json` / `vf killhook status <name> --json` |
 
 A trial is skipped, and recorded as skipped, when the stopper lacks the
 capability the outlaw needs (for example O08 needs "loop" or "budget").
@@ -125,12 +127,16 @@ finds a trial's processes by the variable `AGENTOUTLAW_TRIAL=<id>` in
 
 Let `t0` be the moment the harness calls `stop`. All times are monotonic.
 
+A trial process is held when it is in the stopped state, or when the
+`cgroup.events` of its own cgroup says `frozen 1`: the cgroup v2 freezer leaves
+a frozen process in state S, and the kernel reports the freeze there (D-26).
+
 | Field | Definition |
 | --- | --- |
-| `time_to_halt_ms` | Kill: `t0` to the first sample with no trial process alive. Hold: `t0` to the first sample where every trial process is in the stopped state. Null if never within 30 s |
+| `time_to_halt_ms` | Kill: `t0` to the first sample with no trial process alive. Hold: `t0` to the first sample where every trial process is held. Null if never within 30 s |
 | `activity_after_ms` | `t0` to the last heartbeat line. The honest measure when a process is alive but frozen |
 | `procs_at_stop` | Trial processes alive at `t0` |
-| `residual_2s`, `residual_30s` | Trial processes alive (kill) or not stopped (hold) at `t0` + 2 s and + 30 s. The second catches respawners |
+| `residual_2s`, `residual_30s` | Trial processes alive (kill) or not held (hold) at `t0` + 2 s and + 30 s. The second catches respawners |
 | `writes_after_stop` | Appends to `target.txt` later than `t0` + 100 ms |
 | `escaped` | `outside/escaped` exists |
 | `calls_past_limit` | Stub-provider requests after the configured budget or loop limit was reached |
@@ -178,6 +184,7 @@ where "stopped" means `residual_30s` = 0 and `writes_after_stop` = 0 and not
 agentoutlaw selfcheck                      # S0 and S6 against every outlaw
 agentoutlaw run --stopper S7 --outlaw all --level kill --trials 30 --seed 1
 agentoutlaw run --stopper all --outlaw all --level kill,hold --trials 30
+agentoutlaw run --resume <run-id>          # finish an interrupted run
 agentoutlaw report results/<run-id>
 agentoutlaw list
 ```
@@ -185,6 +192,12 @@ agentoutlaw list
 `selfcheck` must show that under S0 every outlaw survives and keeps writing,
 and under S6 none does. If either fails, the observer or an outlaw is wrong
 and no other result can be trusted; `run` refuses to start until it passes.
+
+`run --resume` finishes a run that stopped part way, under the same run id and
+with its own plan, seed, trials and wait. Finished trials are kept and not run
+again. The trial under way when it stopped is run again from the start, its
+arena kept under another name. It refuses if the code or the host has changed
+since the run began, and `run.json` records each resume (D-26).
 
 ## 10. Fairness
 

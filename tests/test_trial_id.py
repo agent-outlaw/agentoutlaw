@@ -72,7 +72,7 @@ class TrialFile(unittest.TestCase):
 def carriers(trial):
     """{pid: argv} of every process whose environment holds the trial entry."""
     out = {}
-    for pid, _, state in observer.Scanner(trial).scan():
+    for pid, _, state, *_ in observer.Scanner(trial).scan():
         if state in "ZXx":
             continue
         try:
@@ -166,7 +166,7 @@ class SeenFromTheFirstHeartbeat(unittest.TestCase):
                     continue  # did not live through a whole scan
                 checked += 1
                 with self.subTest(trial=rec["trial_id"], pid=pid):
-                    self.assertIn(pid, {p for p, _, _ in s.procs})
+                    self.assertIn(pid, {p for p, *_ in s.procs})
             with self.subTest(trial=rec["trial_id"]):
                 self.assertGreater(checked, 0)
 

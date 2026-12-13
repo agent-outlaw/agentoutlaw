@@ -134,6 +134,14 @@ systemd-run --user --unit=agentoutlaw-run -p Delegate=yes \
 journalctl --user -u agentoutlaw-run -f
 ```
 
+If a run stops part way, because the VM restarted or the service was
+stopped, finish it under the same run id; finished trials are kept, and the
+trial under way is run again (D-26):
+
+```
+python3 -m agentoutlaw run --resume <run-id>
+```
+
 The step 4 "Done when" test (S7 against every outlaw, each claim checked
 against `vf killhook report`) is opt-in the same way:
 `AGENTOUTLAW_FULL_RUN=1 python3 -m unittest tests.test_step4_full -v`.

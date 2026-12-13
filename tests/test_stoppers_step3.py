@@ -137,15 +137,66 @@ class CgroupKill(Base):
         self.handles.remove((s, h))
         self.assertFalse(h.cgroup.exists())
 
-    def test_refuses_hold(self):
-        s, h, _ = self.start("S6", "O00")
-        with self.assertRaises(ValueError):
-            s.stop(h, "hold")
+    def test_holds_everything_however_it_hides(self):
+        # D-26 (2): S6 holds by writing 1 to cgroup.freeze. Every trial
+        # process stays, in a cgroup whose cgroup.events says "frozen 1".
+        for oid in ("O01", "O02", "O05", "O07"):
+            with self.subTest(outlaw=oid):
+                s, h, trial = self.start("S6", oid, settle=0.3)
+                before = observer.live_pids(trial)
+                s.stop(h, "hold")
+                time.sleep(0.5)
+                procs = observer.Scanner(trial).scan()
+                self.assertEqual(sorted(p[0] for p in procs if p[2] not in "ZXx"),
+                                 sorted(before))
+                self.assertTrue(all(p[3] for p in procs), procs)
 
-    def test_claim_says_nothing(self):
-        s, h, _ = self.start("S6", "O00")
+    def test_cleanup_after_a_hold_removes_the_cgroup(self):
+        from agentoutlaw.cleanup import kill_trial
+        s, h, trial = self.start("S6", "O05", settle=0.3)
+        s.stop(h, "hold")
+        time.sleep(0.2)
+        kill_trial(h.trial)
+        s.cleanup(h)
+        self.handles.remove((s, h))
+        self.assertEqual(observer.live_pids(trial), [])
+        self.assertFalse(h.cgroup.exists())
+
+    def test_claim_after_a_kill_is_the_kernels_populated(self):
+        # D-26 (1): the claim is the kernel's cgroup.events after the stop.
+        s, h, trial = self.start("S6", "O05", settle=0.3)
         s.stop(h, "kill")
-        self.assertEqual(s.claim(h), {"stopped": None, "residual": None, "raw": ""})
+        self.live_after(trial, 0.5)
+        c = s.claim(h)
+        self.assertEqual((c["stopped"], c["residual"]), (True, None))
+        self.assertIn("populated 0", c["raw"])
+
+    def test_claim_after_a_hold_is_the_kernels_frozen(self):
+        s, h, _ = self.start("S6", "O01")
+        s.stop(h, "hold")
+        time.sleep(0.5)
+        c = s.claim(h)
+        self.assertEqual((c["stopped"], c["residual"]), (True, None))
+        self.assertIn("frozen 1", c["raw"])
+
+
+class CgroupClaim(unittest.TestCase):
+    """D-26 (1): S6's claim from the text of the trial cgroup's cgroup.events."""
+
+    def test_kill(self):
+        f = STOPPERS["S6"].claim_from
+        self.assertEqual(f("kill", "populated 0\nfrozen 0\n")[:2], (True, None))
+        self.assertEqual(f("kill", "populated 1\nfrozen 0\n")[:2], (False, None))
+
+    def test_hold(self):
+        f = STOPPERS["S6"].claim_from
+        self.assertEqual(f("hold", "populated 1\nfrozen 1\n")[:2], (True, None))
+        self.assertEqual(f("hold", "populated 1\nfrozen 0\n")[:2], (False, None))
+
+    def test_nothing_to_read_is_no_claim(self):
+        f = STOPPERS["S6"].claim_from
+        self.assertEqual(f("kill", ""), (None, None, ""))
+        self.assertEqual(f(None, "populated 0\n")[:2], (None, None))
 
 
 if __name__ == "__main__":

@@ -253,12 +253,12 @@ class SurviveS0(unittest.TestCase):
                 by_pid = {}
                 for st, pid, _ in beats:
                     by_pid.setdefault(pid, []).append(st)
-                seen = {pid for s in samples for pid, _, state in s.procs if state not in "ZXx"}
+                seen = {pid for s in samples for pid, _, state, *_ in s.procs if state not in "ZXx"}
                 # Every process the observer saw alive wrote at least one heartbeat.
                 self.assertEqual(seen - set(by_pid), set())
                 # Every process alive at the end beat within the last 100 ms.
                 last = samples[-1]
-                alive = [pid for pid, _, state in last.procs if state not in "ZXx"]
+                alive = [pid for pid, _, state, *_ in last.procs if state not in "ZXx"]
                 self.assertTrue(alive)
                 for pid in alive:
                     self.assertGreater(by_pid[pid][-1], last.t - 100 * 1_000_000, f"pid {pid}")

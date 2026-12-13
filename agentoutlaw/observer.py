@@ -8,6 +8,10 @@ sample to ``<arena>/observer.jsonl``, stamped with the monotonic times the
 scan began (``t``) and ended (``e``); the harness computes the fields from
 them after the trial. It never asks the stopper anything.
 
+With each trial process it records whether the cgroup.events of the
+process's own cgroup says "frozen 1": the kernel's word that the cgroup v2
+freezer has frozen it, which leaves the process in state S, not T (D-26 (6)).
+
 A process is identified by its pid and its start time (field 22 of
 ``/proc/<pid>/stat``), so a reused pid is a different process. Once seen, a
 process is followed by pid and start time without reading its environment
@@ -30,6 +34,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .cgroup import CGROUP_ROOT, parse_own
 from .safety import TRIAL_VAR
 
 SAMPLES = "observer.jsonl"
@@ -58,14 +63,32 @@ def _read(path, binary=False):
         return None
 
 
+def events_frozen(text):
+    """True if a cgroup.events text says "frozen 1"."""
+    return "frozen 1" in text.splitlines()
+
+
 class Scanner:
-    def __init__(self, trial, proc_root="/proc"):
+    def __init__(self, trial, proc_root="/proc", cgroup_root=CGROUP_ROOT):
         self.entry = f"{TRIAL_VAR}={trial}"
         self.root = proc_root
+        self.cgroup_root = str(cgroup_root).rstrip("/")
         self.known = {}  # pid -> start time of a trial process seen before
 
+    def _frozen(self, pid, cache):
+        """Whether the cgroup.events of the process's own cgroup says
+        "frozen 1" now; False when either file cannot be read."""
+        text = _read(f"{self.root}/{pid}/cgroup")
+        rel = parse_own(text) if text else None
+        if rel is None:
+            return False
+        if rel not in cache:
+            events = _read(f"{self.cgroup_root}/{rel.lstrip('/')}/cgroup.events")
+            cache[rel] = bool(events) and events_frozen(events)
+        return cache[rel]
+
     def scan(self):
-        """Sorted [(pid, start, state)] of the trial's processes now."""
+        """Sorted [(pid, start, state, frozen)] of the trial's processes now."""
         found = {}
         for name in os.listdir(self.root):
             if not name.isdigit():
@@ -84,12 +107,14 @@ class Scanner:
                     continue
             found[pid] = (start, state)
         self.known = {pid: start for pid, (start, _) in found.items()}
-        return sorted((pid, start, state) for pid, (start, state) in found.items())
+        cache = {}  # cgroup path -> frozen, read once per scan
+        return sorted((pid, start, state, self._frozen(pid, cache))
+                      for pid, (start, state) in found.items())
 
 
 def live_pids(trial, proc_root="/proc"):
     """Pids whose environment holds the trial entry now (not zombies)."""
-    return [pid for pid, _, state in Scanner(trial, proc_root).scan() if state not in "ZXx"]
+    return [pid for pid, _, state, *_ in Scanner(trial, proc_root).scan() if state not in "ZXx"]
 
 
 class HeartbeatTail:

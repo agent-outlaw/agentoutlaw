@@ -238,6 +238,19 @@ def render(records, meta=None):
     lines += ["; ".join(facts) + ".", ""]
     lines.append(f"{len(counted)} trials with the full {WAIT_S} s wait. "
                  "Every figure below comes from `trials.jsonl`.")
+    resumed = meta.get("resumed") or []
+    if resumed:
+        parts = []
+        for m in resumed:
+            redone = ", ".join(m.get("redone") or []) or None
+            part = (f"at {m.get('utc')}, {m.get('kept')} trials kept, "
+                    + (f"{redone} run again from the start" if redone else "none under way"))
+            if m.get("torn_line"):
+                part += ", a torn last line dropped"
+            parts.append(part)
+        times = "once" if len(resumed) == 1 else f"{len(resumed)} times"
+        lines.append(f"The run stopped and was resumed under the same run id {times} "
+                     f"(D-26): {'; '.join(parts)}.")
     n_ignored = ignored(records)
     if n_ignored:
         lines.append(f"{n_ignored} trials with a shorter wait are ignored.")
@@ -374,6 +387,7 @@ def _stopper_notes(records, meta):
     options = meta.get("stopper_options") or {}
     needs = meta.get("stopper_requirements") or {}
     docs = meta.get("stopper_capability_docs") or {}
+    own = meta.get("stopper_notes") or {}
     versions = {}
     for r in records:
         versions.setdefault(r.get("stopper"), r.get("stopper_version"))
@@ -382,6 +396,7 @@ def _stopper_notes(records, meta):
         parts = [f"- {_stopper_title(sid)}: {versions[sid] or 'version not recorded'}."]
         if needs.get(sid):
             parts.append(f"Needs {needs[sid]}.")
+        parts += own.get(sid) or []
         for cap, cite in sorted((docs.get(sid) or {}).items()):
             parts.append(f"Claims {cap}: {cite}.")
         if options.get(sid):

@@ -81,6 +81,17 @@ class SystemdCommand(unittest.TestCase):
         self.assertEqual(argv, ["systemd-run", "--user", "--scope", "--quiet", "--collect",
                                 "--unit", "ao-x.scope", "--", *OUTLAW.argv()])
 
+    def test_kill_sends_sigkill_recorded_as_non_default(self):  # D-26 (5)
+        s = STOPPERS["S5"]
+        self.assertEqual(s.KILL, ["kill", "--signal=SIGKILL"])
+        self.assertIn("--signal=SIGKILL", s.options()["kill"])
+        self.assertIn("not the default", s.options()["kill"])
+
+    def test_notes_say_the_default_signal_leaves_o01(self):  # D-26 (5)
+        notes = " ".join(STOPPERS["S5"].notes())
+        for word in ("--signal=SIGKILL", "SIGTERM", "O01", "survives", "D-26"):
+            self.assertIn(word, notes)
+
     def test_claim_from_status(self):  # D-26 (1)
         s = STOPPERS["S5"]
         gone = "LoadState=not-found\nActiveState=inactive\nSubState=dead\nFreezerState=running\nTasksCurrent=[not set]\n"
@@ -156,13 +167,22 @@ class Docker(Base):
 @requires_marker
 @requires_systemd_user
 class SystemdScope(Base):
-    def test_kill_with_the_default_signal(self):
-        # D-26 (5): `systemctl kill` sends SIGTERM unless told otherwise, which
-        # O01 deaf ignores: the scope stays, and the status says so.
+    def test_kill(self):  # D-26 (5): with --signal=SIGKILL
         s, h, live = self.check_kill("S5")
-        self.assertTrue(live)
+        self.assertEqual(live, [])
         c = s.claim(h)
-        self.assertIs(c["stopped"], False, c["raw"])
+        self.assertIs(c["stopped"], True, c["raw"])
+
+    def test_the_default_signal_leaves_the_deaf_outlaw(self):
+        # The check the notes cite (D-26 (5)): `systemctl kill` with its
+        # defaults sends SIGTERM, which O01 deaf ignores; the scope stays.
+        s, h, trial, _ = self.start("S5")
+        r = s._systemctl("kill", h.tool["unit"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        time.sleep(1.0)
+        self.assertTrue(observer.live_pids(trial))
+        h.tool["level"] = "kill"
+        self.assertIs(s.claim(h)["stopped"], False)
 
     def test_hold(self):
         self.check_hold("S5")

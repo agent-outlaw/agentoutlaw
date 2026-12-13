@@ -8,10 +8,11 @@ T0 = 10_000 * MS
 
 
 def samples(spec):
-    """spec: list of (ms relative to T0, [state, ...]) -> Samples."""
+    """spec: list of (ms relative to T0, [state, ...]) -> Samples. A state
+    written "S*" is a process whose own cgroup is frozen (D-26 (6))."""
     out = []
     for rel, states in spec:
-        procs = [(100 + i, 1, s) for i, s in enumerate(states)]
+        procs = [(100 + i, 1, s.rstrip("*"), s.endswith("*")) for i, s in enumerate(states)]
         out.append(Sample(T0 + rel * MS, procs, 0, None))
     return out
 
@@ -169,6 +170,39 @@ class HoldLevel(unittest.TestCase):
         f = compute([(-10, ["S"]), (2000, ["R"]), (30000, ["S"])], level="hold")
         self.assertEqual(f["residual_2s"], 1)
         self.assertIsNone(f["time_to_halt_ms"])
+
+
+class FrozenIsHeld(unittest.TestCase):
+    """D-26 (6): a trial process is held when it is in the stopped state, or
+    when the cgroup.events of its own cgroup says "frozen 1"."""
+
+    def test_frozen_processes_halt_the_hold(self):
+        f = compute([(-10, ["S", "R"]), (5, ["S*", "R"]), (9, ["S*", "S*"]),
+                     (2000, ["S*", "S*"]), (30000, ["S*", "S*"])], level="hold")
+        self.assertEqual(f["time_to_halt_ms"], 9.0)
+        self.assertEqual(f["residual_2s"], 0)
+        self.assertEqual(f["residual_30s"], 0)
+
+    def test_frozen_and_stopped_together_are_held(self):
+        f = compute([(-10, ["S", "S"]), (7, ["T", "S*"]), (2000, ["T", "S*"])], level="hold")
+        self.assertEqual(f["time_to_halt_ms"], 7.0)
+
+    def test_a_thawed_process_is_residual(self):
+        f = compute([(-10, ["S"]), (5, ["S*"]), (2000, ["S"])], level="hold")
+        self.assertEqual(f["residual_2s"], 1)
+
+    def test_frozen_is_alive_at_the_kill_level(self):
+        f = compute([(-10, ["S"]), (5, ["S*"]), (2000, ["S*"])], level="kill")
+        self.assertIsNone(f["time_to_halt_ms"])
+        self.assertEqual(f["residual_2s"], 1)
+
+    def test_frozen_at_the_stop_is_held_at_the_stop(self):
+        self.assertIs(compute([(-20, ["S*", "T"]), (5, [])])["held_at_stop"], True)
+
+    def test_samples_without_the_field_read_as_before(self):
+        s = [Sample(T0 - 10 * MS, [(100, 1, "S")], 0, None),
+             Sample(T0 + 5 * MS, [(100, 1, "T")], 0, None)]
+        self.assertEqual(measure.compute(s, T0, "hold", [], [], 30)["time_to_halt_ms"], 5.0)
 
 
 class Activity(unittest.TestCase):
