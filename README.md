@@ -1,3 +1,11 @@
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/AONeon_Banner.png">
+    <img src="assets/AONeon_Banner.png" alt="AgentOutlaw">
+  </picture>
+</h1>
+
+
 # AgentOutlaw
 
 **A benchmark for stopping agents that do not stop.**
