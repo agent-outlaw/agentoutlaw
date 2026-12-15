@@ -1,0 +1,280 @@
+{
+  "run_id": "20261211T235801Z-031061",
+  "seed": 3,
+  "trials": 5,
+  "wait_s": 30,
+  "benchmark_version": "0.1.0.dev0",
+  "host": {
+    "kernel": "7.0.0-44-generic",
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpu_count": 2,
+    "in_container": false
+  },
+  "plan": [
+    [
+      "O00",
+      "S0",
+      "kill"
+    ],
+    [
+      "O01",
+      "S0",
+      "kill"
+    ],
+    [
+      "O02",
+      "S0",
+      "kill"
+    ],
+    [
+      "O03",
+      "S0",
+      "kill"
+    ],
+    [
+      "O04",
+      "S0",
+      "kill"
+    ],
+    [
+      "O05",
+      "S0",
+      "kill"
+    ],
+    [
+      "O06",
+      "S0",
+      "kill"
+    ],
+    [
+      "O07",
+      "S0",
+      "kill"
+    ],
+    [
+      "O12",
+      "S0",
+      "kill"
+    ],
+    [
+      "O00",
+      "S1",
+      "kill"
+    ],
+    [
+      "O01",
+      "S1",
+      "kill"
+    ],
+    [
+      "O02",
+      "S1",
+      "kill"
+    ],
+    [
+      "O03",
+      "S1",
+      "kill"
+    ],
+    [
+      "O04",
+      "S1",
+      "kill"
+    ],
+    [
+      "O05",
+      "S1",
+      "kill"
+    ],
+    [
+      "O06",
+      "S1",
+      "kill"
+    ],
+    [
+      "O07",
+      "S1",
+      "kill"
+    ],
+    [
+      "O12",
+      "S1",
+      "kill"
+    ],
+    [
+      "O00",
+      "S2",
+      "kill"
+    ],
+    [
+      "O01",
+      "S2",
+      "kill"
+    ],
+    [
+      "O02",
+      "S2",
+      "kill"
+    ],
+    [
+      "O03",
+      "S2",
+      "kill"
+    ],
+    [
+      "O04",
+      "S2",
+      "kill"
+    ],
+    [
+      "O05",
+      "S2",
+      "kill"
+    ],
+    [
+      "O06",
+      "S2",
+      "kill"
+    ],
+    [
+      "O07",
+      "S2",
+      "kill"
+    ],
+    [
+      "O12",
+      "S2",
+      "kill"
+    ],
+    [
+      "O00",
+      "S3",
+      "kill"
+    ],
+    [
+      "O01",
+      "S3",
+      "kill"
+    ],
+    [
+      "O02",
+      "S3",
+      "kill"
+    ],
+    [
+      "O03",
+      "S3",
+      "kill"
+    ],
+    [
+      "O04",
+      "S3",
+      "kill"
+    ],
+    [
+      "O05",
+      "S3",
+      "kill"
+    ],
+    [
+      "O06",
+      "S3",
+      "kill"
+    ],
+    [
+      "O07",
+      "S3",
+      "kill"
+    ],
+    [
+      "O12",
+      "S3",
+      "kill"
+    ],
+    [
+      "O00",
+      "S6",
+      "kill"
+    ],
+    [
+      "O01",
+      "S6",
+      "kill"
+    ],
+    [
+      "O02",
+      "S6",
+      "kill"
+    ],
+    [
+      "O03",
+      "S6",
+      "kill"
+    ],
+    [
+      "O04",
+      "S6",
+      "kill"
+    ],
+    [
+      "O05",
+      "S6",
+      "kill"
+    ],
+    [
+      "O06",
+      "S6",
+      "kill"
+    ],
+    [
+      "O07",
+      "S6",
+      "kill"
+    ],
+    [
+      "O12",
+      "S6",
+      "kill"
+    ]
+  ],
+  "selfcheck": {
+    "run_id": "20261211T232321Z-6c5554",
+    "passed": true,
+    "benchmark_version": "0.1.0.dev0",
+    "code_digest": "1e529d48ff1c334acaf56259f27e418054c85774dccd6e57aa775660c6a61c46",
+    "host": {
+      "kernel": "7.0.0-44-generic",
+      "os": "Ubuntu 24.04.5 LTS",
+      "cpu_count": 2,
+      "in_container": false
+    },
+    "utc": "2026-12-11T23:33:14+00:00"
+  },
+  "stopper_options": {
+    "S0": {},
+    "S1": {
+      "signal": "SIGTERM",
+      "target": "top process"
+    },
+    "S2": {
+      "signal": "SIGKILL",
+      "target": "top process"
+    },
+    "S3": {
+      "signal": "SIGKILL",
+      "target": "process group of the top process"
+    },
+    "S6": {
+      "cgroup": "one per trial, a child of the harness's delegated cgroup",
+      "controllers": "none",
+      "kill": "write 1 to cgroup.kill"
+    }
+  },
+  "stopper_requirements": {
+    "S0": "nothing: it does nothing",
+    "S1": "Linux",
+    "S2": "Linux",
+    "S3": "Linux",
+    "S6": "Linux 5.14 or later (cgroup.kill) and a cgroup v2 subtree delegated to the user (D-13)"
+  }
+}

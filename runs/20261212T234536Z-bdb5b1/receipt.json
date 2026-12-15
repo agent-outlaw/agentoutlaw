@@ -1,0 +1,16 @@
+{
+  "run_id": "20261212T234536Z-bdb5b1",
+  "copied_from": [
+    "~/agentoutlaw/results/20261212T234536Z-bdb5b1"
+  ],
+  "role": "other: no selfcheck gate, not recorded as a selfcheck",
+  "code": {
+    "digest": "a34dfbe446588b5385875be38d4254683865f7ba7c31af254145a505d426d8b8",
+    "commit": null,
+    "note": "no commit on main has this code: it ran uncommitted changes"
+  },
+  "files": {
+    "trials.jsonl": "7d3fc02c6a18fe838dae758cc57015e5d936c8df96f9e82dff153a8de2a26291",
+    "run.json": "84cd2c6722fe4074ca42c5799b3fb917088527b533c838fc5ed7cc7cd1a93ec6"
+  }
+}

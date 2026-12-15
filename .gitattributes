@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# Kept runs are receipts: keep their bytes exactly as the harness wrote them.
+runs/** -text

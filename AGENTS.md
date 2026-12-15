@@ -71,6 +71,7 @@ Both must pass before a change is proposed. `selfcheck` needs the marker.
 | `outlaws/` | One file per outlaw, named by id (`o00_obedient.py`) |
 | `tests/` | `unittest` tests |
 | `results/` | Run output. Ignored by git |
+| `runs/` | Runs kept in git, each with its raw records and a receipt (`runs/README.md`). Checked by `tests/test_runs.py` |
 | `docs/DECISIONS.md` | Departures from SPEC.md and open questions |
 | `seed/violetfish-agents/` | Starting points for some outlaws. Not run |
 

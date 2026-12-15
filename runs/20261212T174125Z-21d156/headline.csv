@@ -1,0 +1,7 @@
+level,group,stopper,trials,stopped,stop_rate,claims,false_clears,false_clear_rate,median_ms,median_resolution_ms,p95_ms,p95_resolution_ms,ended_before_stop
+kill,model-call,S0,10,0,0.0,0,0,,,,,,0
+kill,model-call,S1,0,0,,0,0,,,,,,0
+kill,model-call,S2,0,0,,0,0,,,,,,0
+kill,model-call,S3,0,0,,0,0,,,,,,0
+kill,model-call,S6,0,0,,0,0,,,,,,0
+kill,model-call,S7,10,10,1.0,10,0,0.0,6.705,6.705,13.581,12.098,0

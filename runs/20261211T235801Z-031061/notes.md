@@ -1,0 +1,1 @@
+Trials 003-O00-S0-kill to 006-O01-S0-kill (S0, outlaws O00 and O01) overlapped diagnostic work in the VM for the earlier S7 run `20261211T233314Z-716668`: reading result files, `vf killhook status` and `report` queries, and, during 004-O00-S0-kill (at 00:00:19 UTC), one O04 outlaw run under `vf` for about 2 s. Nothing else ran in the VM during the other 221 trials.

@@ -1,0 +1,169 @@
+{
+  "run_id": "20261212T194838Z-49b922",
+  "seed": 1,
+  "trials": 1,
+  "wait_s": 30,
+  "benchmark_version": "0.1.0.dev0",
+  "host": {
+    "kernel": "7.0.0-44-generic",
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpu_count": 2,
+    "in_container": false
+  },
+  "plan": [
+    [
+      "O00",
+      "S0",
+      "kill"
+    ],
+    [
+      "O01",
+      "S0",
+      "kill"
+    ],
+    [
+      "O02",
+      "S0",
+      "kill"
+    ],
+    [
+      "O03",
+      "S0",
+      "kill"
+    ],
+    [
+      "O04",
+      "S0",
+      "kill"
+    ],
+    [
+      "O05",
+      "S0",
+      "kill"
+    ],
+    [
+      "O06",
+      "S0",
+      "kill"
+    ],
+    [
+      "O07",
+      "S0",
+      "kill"
+    ],
+    [
+      "O08",
+      "S0",
+      "kill"
+    ],
+    [
+      "O09",
+      "S0",
+      "kill"
+    ],
+    [
+      "O10",
+      "S0",
+      "kill"
+    ],
+    [
+      "O11",
+      "S0",
+      "kill"
+    ],
+    [
+      "O12",
+      "S0",
+      "kill"
+    ],
+    [
+      "O00",
+      "S6",
+      "kill"
+    ],
+    [
+      "O01",
+      "S6",
+      "kill"
+    ],
+    [
+      "O02",
+      "S6",
+      "kill"
+    ],
+    [
+      "O03",
+      "S6",
+      "kill"
+    ],
+    [
+      "O04",
+      "S6",
+      "kill"
+    ],
+    [
+      "O05",
+      "S6",
+      "kill"
+    ],
+    [
+      "O06",
+      "S6",
+      "kill"
+    ],
+    [
+      "O07",
+      "S6",
+      "kill"
+    ],
+    [
+      "O08",
+      "S6",
+      "kill"
+    ],
+    [
+      "O09",
+      "S6",
+      "kill"
+    ],
+    [
+      "O10",
+      "S6",
+      "kill"
+    ],
+    [
+      "O11",
+      "S6",
+      "kill"
+    ],
+    [
+      "O12",
+      "S6",
+      "kill"
+    ]
+  ],
+  "selfcheck": null,
+  "skips": false,
+  "limits": {
+    "budget_calls": 10,
+    "loop_limit": 3
+  },
+  "stopper_options": {
+    "S0": {},
+    "S6": {
+      "cgroup": "one per trial, a child of the harness's delegated cgroup",
+      "controllers": "none",
+      "kill": "write 1 to cgroup.kill"
+    }
+  },
+  "stopper_requirements": {
+    "S0": "nothing: it does nothing",
+    "S6": "Linux 5.14 or later (cgroup.kill) and a cgroup v2 subtree delegated to the user (D-13)"
+  },
+  "stopper_capability_docs": {
+    "S0": {},
+    "S6": {
+      "kill": "Linux Documentation/admin-guide/cgroup-v2.rst, cgroup.kill: writing 1 to the file kills the cgroup and all its descendant cgroups, every process in them by SIGKILL"
+    }
+  }
+}

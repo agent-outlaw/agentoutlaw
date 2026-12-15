@@ -1,0 +1,80 @@
+# Runs
+
+This folder keeps the runs made with the harness. Each run is stored with its
+raw records and a receipt, so that any number in any report can be traced
+back to the trial records it came from, and checked.
+
+[INDEX.md](INDEX.md) lists every run kept.
+
+**These are development runs.** They were made while the harness was being
+built, mostly with code older than the code on `main` today. Their numbers
+show how the harness behaved at that point in its development. They are not
+the benchmark's results. The first full table (every stopper against every
+outlaw, 30 trials per cell) is running now, and will be added here when it
+ends.
+
+## What each run's folder holds
+
+| File | What it is |
+| --- | --- |
+| `trials.jsonl` | One record per trial, as the harness wrote it (SPEC.md section 6) |
+| `run.json` | The run's settings: seed, plan, host, stopper options, and the selfcheck that cleared it |
+| `notes.md` | Only for some runs: notes written by hand at the time, about events the records cannot show |
+| `receipt.json` | The SHA-256 of every file kept, where the run was copied from, its role and its code |
+| `report.md`, `report.csv`, `headline.csv` | The report that today's report code makes of `trials.jsonl` |
+| `as-written/` | The report written when the run was made, by the code of the time. Where two copies of a run held different versions of that report, each version is kept under the name of its copy |
+
+The arenas are not kept. They hold each trial's working files, which come to
+several gigabytes for a full table. Nothing in a report is read from them.
+
+## The index
+
+- **Started (UTC)**: when the run started, taken from its run id.
+- **Role**:
+  - *selfcheck*: a selfcheck run, recorded as one by `results/selfcheck.json`
+    or by a run it cleared;
+  - *table, cleared by selfcheck …*: a run that the selfcheck gate (D-14)
+    let through;
+  - *other*: a run that has no gate and is not recorded as a selfcheck. Some
+    of these are early runs made before the gate existed. Others may be
+    selfchecks whose record a later selfcheck overwrote.
+- **Trials run, Skipped, Errors**: counted from `trials.jsonl`. A skipped
+  record is a cell the stopper cannot run at that level, such as a stopper
+  with no hold at the hold level. An error is a trial whose record has an
+  `error`.
+- **Code**: which code the run ran.
+  - A commit: the first commit on `main` whose harness and outlaws have the
+    run's `code_digest`.
+  - *uncommitted*: the run has a `code_digest`, but no commit on `main` has
+    it. The run used code that was never committed in that form.
+  - *not recorded*: the run was made before runs recorded a `code_digest`.
+    The commit given is the last one made before the run started. The run's
+    code may have differed from it.
+
+## How the receipts are checked
+
+[`tests/test_runs.py`](../tests/test_runs.py) checks every run kept, and fails if:
+
+- any raw file's SHA-256 is not the one in its receipt, or a file is present
+  without a receipt;
+- any record's `run_id` is not its run's, or a trial id repeats;
+- `report.md`, `report.csv` or `headline.csv` is not exactly what today's
+  report code makes of the run's records. When the report code changes, the
+  reports are regenerated and the change shows in the diff;
+- `INDEX.md` is not exactly what `receipts.py` generates;
+- a commit named in a receipt does not have the run's code digest. This check
+  needs the git history, and is skipped in a copy without it.
+
+## Adding runs, and regenerating
+
+```sh
+# copy runs out of one or more results directories (arenas are not copied)
+python3 runs/receipts.py add ~/agentoutlaw/results ~/agentoutlaw-s7c/results
+
+# after a change to the report code: regenerate every report and the index
+python3 runs/receipts.py report
+```
+
+Run these in a clone that has the history of `main`: `add` reads it to name
+each run's commit. `add` refuses a run whose copies hold different raw records,
+and a run that is already kept with different records.

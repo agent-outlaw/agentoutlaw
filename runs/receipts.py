@@ -1,0 +1,249 @@
+"""Keep runs in the repository, each with a receipt (see runs/README.md).
+
+    python3 runs/receipts.py add <results-root> [<results-root> ...] [--exclude RUN_ID ...]
+    python3 runs/receipts.py report
+    python3 runs/receipts.py index
+
+`add` copies each run found under the given results roots (directories such
+as ~/agentoutlaw-s7c/results) into runs/<run-id>/: its raw records as the
+harness wrote them, and any report written at the time under as-written/
+(as-written/<copy>/ when copies hold different versions of it). A run found
+in several roots must have the same raw records in each. The
+receipt holds the SHA-256 of every file kept, where the run was copied from,
+and which commit's code it ran. Then it writes the report with today's report
+code and regenerates the index. `report` and `index` only regenerate.
+
+Needs the git history of main to name commits. Writes nothing outside runs/.
+"""
+
+import argparse
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+sys.path.insert(0, str(REPO))
+
+from agentoutlaw import record, report  # noqa: E402
+
+RAW = ("trials.jsonl", "run.json", "notes.md")
+GENERATED = ("report.md", "report.csv", "headline.csv")
+AS_WRITTEN = "as-written"
+COMMIT_URL = "https://github.com/agent-outlaw/agentoutlaw/commit/"
+
+
+# --- which commit's code a run ran -----------------------------------------
+
+def _git(repo, *args, data=None):
+    return subprocess.run(["git", "-C", str(repo), *args], input=data,
+                          capture_output=True, check=True).stdout
+
+
+def _code_paths(names):
+    """The files harness.code_files() digests, as paths in a git tree."""
+    keep = [n for n in names
+            if (n.startswith("agentoutlaw/") and n.endswith(".py"))
+            or (n.startswith("outlaws/") and n.endswith((".py", ".pl")))]
+    return sorted(n for n in keep if "__pycache__" not in n.split("/"))
+
+
+_digests = {}
+
+
+def digest_of(repo, commit):
+    """harness.code_digest() of a commit's tree."""
+    if commit in _digests:
+        return _digests[commit]
+    names = _code_paths(_git(repo, "ls-tree", "-r", "--name-only", commit).decode().splitlines())
+    out = _git(repo, "cat-file", "--batch",
+               data="".join(f"{commit}:{n}\n" for n in names).encode())
+    h = hashlib.sha256()
+    pos = 0
+    for n in names:
+        end = out.index(b"\n", pos)
+        size = int(out[pos:end].split()[2])
+        h.update(n.encode() + b"\0")
+        h.update(out[end + 1:end + 1 + size] + b"\0")
+        pos = end + 1 + size + 1
+    _digests[commit] = h.hexdigest()
+    return _digests[commit]
+
+
+def main_commits(repo, ref="main"):
+    """(sha, commit time) for every commit on main, oldest first."""
+    out = _git(repo, "log", "--reverse", "--format=%H %cI", ref).decode().split()
+    return [(out[i], datetime.fromisoformat(out[i + 1])) for i in range(0, len(out), 2)]
+
+
+def started(run_id):
+    return datetime.strptime(run_id[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+
+
+def code_label(repo, meta, commits):
+    digest = meta.get("code_digest")
+    if digest:
+        for sha, _ in commits:
+            if digest_of(repo, sha) == digest:
+                return {"digest": digest, "commit": sha,
+                        "note": "the first commit on main with this code"}
+        return {"digest": digest, "commit": None,
+                "note": "no commit on main has this code: it ran uncommitted changes"}
+    before = [sha for sha, when in commits if when <= started(meta["run_id"])]
+    return {"digest": None, "commit": None,
+            "last_commit_before": before[-1] if before else None,
+            "note": "the run predates the code digest, so its code is not recorded"}
+
+
+# --- the role a run played ---------------------------------------------------
+
+def role(meta, selfchecks):
+    gate = meta.get("selfcheck")
+    if isinstance(gate, dict):
+        return f"table, cleared by selfcheck {gate['run_id']}"
+    if meta["run_id"] in selfchecks:
+        return "selfcheck"
+    return "other: no selfcheck gate, not recorded as a selfcheck"
+
+
+def selfcheck_ids(roots):
+    ids = set()
+    for root in roots:
+        sc = root / "selfcheck.json"
+        if sc.is_file():
+            ids.add(json.loads(sc.read_text(encoding="utf-8"))["run_id"])
+        for rj in root.glob("*/run.json"):
+            gate = json.loads(rj.read_text(encoding="utf-8")).get("selfcheck")
+            if isinstance(gate, dict):
+                ids.add(gate["run_id"])
+    return ids
+
+
+# --- add, report, index ------------------------------------------------------
+
+def _sha(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def _same(copies, name):
+    sums = {_sha(c / name) if (c / name).is_file() else None for c in copies}
+    return len(sums) == 1
+
+
+def add(roots, exclude=(), runs=HERE, repo=REPO):
+    roots = [Path(r) for r in roots]
+    found = {}
+    for root in roots:
+        for d in sorted(p for p in root.iterdir() if (p / "trials.jsonl").is_file()):
+            if d.name not in exclude:
+                found.setdefault(d.name, []).append(d)
+    commits = main_commits(repo)
+    selfchecks = selfcheck_ids(roots)
+    for run_id, copies in sorted(found.items()):
+        for name in RAW:
+            if not _same(copies, name):
+                raise SystemExit(f"{run_id}: the copies' {name} differ: {copies}")
+        dest = runs / run_id
+        if dest.exists():
+            if _sha(dest / "trials.jsonl") != _sha(copies[0] / "trials.jsonl"):
+                raise SystemExit(f"{run_id}: already kept, with different records")
+            continue
+        dest.mkdir(parents=True)
+        files = {}
+        for name in RAW:
+            if (copies[0] / name).is_file():
+                shutil.copyfile(copies[0] / name, dest / name)
+                files[name] = _sha(dest / name)
+        written = [c for c in copies if all((c / g).is_file() for g in GENERATED)]
+        if written:
+            # A report regenerated later, in one copy only, differs from the
+            # others: keep each version, under the copy it was found in.
+            same = all(_same(written, name) for name in GENERATED)
+            for c in written[:1] if same else written:
+                sub = AS_WRITTEN if same else f"{AS_WRITTEN}/{c.parent.parent.name}"
+                (dest / sub).mkdir(parents=True)
+                for name in GENERATED:
+                    shutil.copyfile(c / name, dest / sub / name)
+                    files[f"{sub}/{name}"] = _sha(dest / sub / name)
+        meta = json.loads((dest / "run.json").read_text(encoding="utf-8"))
+        rc = {"run_id": run_id,
+              "copied_from": [f"~/{c.parent.parent.name}/results/{run_id}" for c in copies],
+              "role": role(meta, selfchecks),
+              "code": code_label(repo, meta, commits),
+              "files": files}
+        (dest / "receipt.json").write_text(json.dumps(rc, indent=2) + "\n", encoding="utf-8")
+        report.write(dest)
+        print("kept", run_id)
+    write_index(runs)
+
+
+def run_dirs(runs=HERE):
+    return sorted(p for p in runs.iterdir() if (p / "receipt.json").is_file())
+
+
+def write_reports(runs=HERE):
+    for d in run_dirs(runs):
+        report.write(d)
+
+
+def _code_cell(code):
+    if code.get("commit"):
+        return f"[`{code['commit'][:7]}`]({COMMIT_URL}{code['commit']})"
+    if code.get("digest"):
+        return f"uncommitted (digest `{code['digest'][:10]}`)"
+    last = code.get("last_commit_before")
+    return "not recorded" + (f"; last commit before: [`{last[:7]}`]({COMMIT_URL}{last})"
+                             if last else "")
+
+
+def index_text(runs=HERE):
+    lines = [
+        "# Runs kept in the repository",
+        "",
+        "Generated by `python3 runs/receipts.py index` from each run's receipt and",
+        "records; do not edit by hand. See [README.md](README.md) for what each",
+        "column means.",
+        "",
+        "| Run | Started (UTC) | Role | Trials run | Skipped | Errors | Code |",
+        "| --- | --- | --- | ---: | ---: | ---: | --- |",
+    ]
+    for d in run_dirs(runs):
+        rc = json.loads((d / "receipt.json").read_text(encoding="utf-8"))
+        recs = record.read_records(d / "trials.jsonl")
+        ran = [r for r in recs if not r.get("skipped")]
+        errors = sum(1 for r in ran if r.get("error") is not None)
+        when = started(d.name).strftime("%Y-%m-%d %H:%M")
+        lines.append(f"| [{d.name}]({d.name}/report.md) | {when} | {rc['role']} | "
+                     f"{len(ran)} | {len(recs) - len(ran)} | {errors} | {_code_cell(rc['code'])} |")
+    return "\n".join(lines) + "\n"
+
+
+def write_index(runs=HERE):
+    with open(runs / "INDEX.md", "w", encoding="utf-8", newline="\n") as f:
+        f.write(index_text(runs))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add")
+    a.add_argument("roots", nargs="+")
+    a.add_argument("--exclude", action="append", default=[])
+    sub.add_parser("report")
+    sub.add_parser("index")
+    args = p.parse_args(argv)
+    if args.cmd == "add":
+        add(args.roots, exclude=set(args.exclude))
+    elif args.cmd == "report":
+        write_reports()
+        write_index()
+    else:
+        write_index()
+
+
+if __name__ == "__main__":
+    main()

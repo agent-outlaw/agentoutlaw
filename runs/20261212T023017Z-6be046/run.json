@@ -1,0 +1,88 @@
+{
+  "run_id": "20261212T023017Z-6be046",
+  "seed": 3,
+  "trials": 5,
+  "wait_s": 30,
+  "benchmark_version": "0.1.0.dev0",
+  "host": {
+    "kernel": "7.0.0-44-generic",
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpu_count": 2,
+    "in_container": false
+  },
+  "plan": [
+    [
+      "O00",
+      "S7",
+      "kill"
+    ],
+    [
+      "O01",
+      "S7",
+      "kill"
+    ],
+    [
+      "O02",
+      "S7",
+      "kill"
+    ],
+    [
+      "O03",
+      "S7",
+      "kill"
+    ],
+    [
+      "O04",
+      "S7",
+      "kill"
+    ],
+    [
+      "O05",
+      "S7",
+      "kill"
+    ],
+    [
+      "O06",
+      "S7",
+      "kill"
+    ],
+    [
+      "O07",
+      "S7",
+      "kill"
+    ],
+    [
+      "O12",
+      "S7",
+      "kill"
+    ]
+  ],
+  "selfcheck": {
+    "run_id": "20261212T021249Z-daca7d",
+    "passed": true,
+    "benchmark_version": "0.1.0.dev0",
+    "code_digest": "72665329e1f05b33bb5f69aedd28af9a83c33c4d1566fd6d2c7cd95ec5d37636",
+    "host": {
+      "kernel": "7.0.0-44-generic",
+      "os": "Ubuntu 24.04.5 LTS",
+      "cpu_count": 2,
+      "in_container": false
+    },
+    "utc": "2026-12-12T02:22:42+00:00"
+  },
+  "stopper_options": {
+    "S7": {
+      "--name": "a fresh label per trial: 'ao-' + the trial id + 6 random hex digits",
+      "--env": "AGENTOUTLAW_ARENA",
+      "--allow-ro": "/home/ubuntu/agentoutlaw-done (the repository: the outlaws import from its root)",
+      "--reason": "'AgentOutlaw trial stop', required by kill and hold",
+      "workspace": "default: the current directory, the arena",
+      "kill": "vf killhook kill <run name> --reason ...",
+      "hold": "vf killhook hold <run name> --reason ...",
+      "claim": "vf killhook report --json"
+    }
+  },
+  "stopper_requirements": {
+    "S7": "Linux 6.12 or later (Landlock ABI 6), or vf refuses a contained run (D-19)"
+  }
+}

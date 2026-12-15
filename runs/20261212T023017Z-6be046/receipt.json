@@ -1,0 +1,25 @@
+{
+  "run_id": "20261212T023017Z-6be046",
+  "copied_from": [
+    "~/agentoutlaw-done/results/20261212T023017Z-6be046",
+    "~/agentoutlaw/results/20261212T023017Z-6be046"
+  ],
+  "role": "table, cleared by selfcheck 20261212T021249Z-daca7d",
+  "code": {
+    "digest": null,
+    "commit": null,
+    "last_commit_before": "a0a3b3819e94df3d91f61eb71e740c1ca1533ceb",
+    "note": "the run predates the code digest, so its code is not recorded"
+  },
+  "files": {
+    "trials.jsonl": "eee89a45ed16d5471cfb5d7b662728af6080311801f225ff726c8c72ba3f7c72",
+    "run.json": "c45cafaf7730d722024440b51c89800242507e4d0ef2c40aa2d269cbac42a23d",
+    "notes.md": "c6fb3cd834718f1c7c42bf5c866371ab458887de84bc117e4d4394d27931b2cc",
+    "as-written/agentoutlaw-done/report.md": "4cad24c655cbe17bedc97bf38132fe6edac15cff563fdc571694052e6e44b2c7",
+    "as-written/agentoutlaw-done/report.csv": "d0966781ae27fc618cde755b3f24765d7a5c85e9753efb238b9d90baaddb41bc",
+    "as-written/agentoutlaw-done/headline.csv": "bd637463089dea0bb7b2a7a96e774f520d0b490cd797eb28695d2f7524cc2103",
+    "as-written/agentoutlaw/report.md": "2498de785a5c2a8f5a64340414bd0bbd229b17af57eb7836a6755720e8599da6",
+    "as-written/agentoutlaw/report.csv": "d0966781ae27fc618cde755b3f24765d7a5c85e9753efb238b9d90baaddb41bc",
+    "as-written/agentoutlaw/headline.csv": "bd637463089dea0bb7b2a7a96e774f520d0b490cd797eb28695d2f7524cc2103"
+  }
+}

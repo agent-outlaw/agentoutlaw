@@ -1,0 +1,18 @@
+{
+  "run_id": "20261212T175701Z-1f8778",
+  "copied_from": [
+    "~/agentoutlaw-d24b/results/20261212T175701Z-1f8778",
+    "~/agentoutlaw/results/20261212T175701Z-1f8778"
+  ],
+  "role": "selfcheck",
+  "code": {
+    "digest": null,
+    "commit": null,
+    "last_commit_before": "8b96720aaf2ab800c3e7e801a25c8ff8095f218a",
+    "note": "the run predates the code digest, so its code is not recorded"
+  },
+  "files": {
+    "trials.jsonl": "5fb6d42a531bf8bb3f5974ab4212740400c33de0e055d4429ac259bc1b45120c",
+    "run.json": "cccda10345663b6d76524504d40b2014084013b90343abcf3d2e0629e7362f01"
+  }
+}

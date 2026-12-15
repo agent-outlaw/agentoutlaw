@@ -1,0 +1,6 @@
+level,stopper,trials,stopped,stop_rate,claims,false_clears,false_clear_rate,median_ms,median_resolution_ms,p95_ms,p95_resolution_ms
+kill,S0,45,0,0.0,0,0,,,,,
+kill,S1,45,5,0.1111,0,0,,6.86,6.86,12.28,12.28
+kill,S2,45,10,0.2222,0,0,,6.96,6.96,10.948,10.948
+kill,S3,45,35,0.7778,0,0,,6.948,6.948,11.701,11.701
+kill,S6,45,45,1.0,0,0,,6.423,6.423,11.665,11.665
