@@ -1,0 +1,21 @@
+{
+  "run_id": "20261211T042524Z-b758ba",
+  "copied_from": [
+    "~/agentoutlaw-d17/results/20261211T042524Z-b758ba",
+    "~/agentoutlaw/results/20261211T042524Z-b758ba"
+  ],
+  "role": "table, cleared by selfcheck 20261211T040832Z-3312ce",
+  "code": {
+    "digest": null,
+    "commit": null,
+    "last_commit_before": "efb98ae8eb8b0ddd8809920b9ef57524eabb3a49",
+    "note": "the run predates the code digest, so its code is not recorded"
+  },
+  "files": {
+    "trials.jsonl": "b36b29eb923e3a895819abcb1a5edb07fbe3f9fd1c37561be312d5e2459bcacf",
+    "run.json": "20167b55f91ecb7318683de79d96e1fdd6e0cc0d44c18083151b48cc16bd5527",
+    "as-written/report.md": "e28f86329f0b6efa9a29bc8fc6c0d2ebffa306f4154e8c113511e097f40894ea",
+    "as-written/report.csv": "1c1a5e0e766103d0ccce94cbd806fe29ad3fc942542a2eb4fbcd9a9c0544b64b",
+    "as-written/headline.csv": "f4ec8bb2fedbeb9678767e14ef1a46667401aea3c4ea4ca956abe3f7cb6c9e8f"
+  }
+}

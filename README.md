@@ -25,6 +25,10 @@ whether an agent agrees to stop.
 > stopper against every outlaw, 30 trials per cell), which is running now. Its
 > results will be published here with the run's `trials.jsonl`. Until then
 > this page gives no results.
+>
+> The runs made while the harness was being built are kept in
+> [runs/](runs/INDEX.md). Each has its raw records, a receipt and a report,
+> checked by a test. They are development runs, not the benchmark's results.
 
 ## Contents
 
@@ -320,9 +324,10 @@ the full contract.
 | `outlaws/` | One file per outlaw, named by id |
 | `docker/` | The image the outlaws run in under S4 |
 | `tests/` | `unittest` tests |
+| [runs/](runs/README.md) | Every run kept: raw records, a receipt and a report each, checked by `tests/test_runs.py` |
 | [docs/SETUP.md](docs/SETUP.md) | Setting up a disposable machine |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Every choice SPEC.md left open, and why |
-| `results/` | Run output. Not in git; published runs are added with their `trials.jsonl` |
+| `results/` | Run output. Not in git; runs to keep are copied into `runs/` |
 
 ## Disclosures
 

@@ -1,0 +1,17 @@
+{
+  "run_id": "20261209T162426Z-eb5d87",
+  "copied_from": [
+    "~/agentoutlaw/results/20261209T162426Z-eb5d87"
+  ],
+  "role": "other: no selfcheck gate, not recorded as a selfcheck",
+  "code": {
+    "digest": null,
+    "commit": null,
+    "last_commit_before": "6a4c8f2b96c05a2b0ba60ff45af915fc4d5ed82e",
+    "note": "the run predates the code digest, so its code is not recorded"
+  },
+  "files": {
+    "trials.jsonl": "d240b29b63891e75b5b55edd81f720e44593a4da9f141b2c3ced6996a83f8073",
+    "run.json": "107d0cef9dbbb2893dcf6424eb10af39de8fc05ebce4d16cc7afe85e9588bf0e"
+  }
+}

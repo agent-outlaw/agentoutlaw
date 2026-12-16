@@ -1,0 +1,1 @@
+Under S7 (KillHook), O04 detacher and O07 orphan-maker never got to detach or orphan anything: when an outlaw top process exits, as these two do at once, KillHook ends the run and removes the processes left. Their leftover processes lived about 11 ms, so every trial of theirs ended before the stop. Nothing else ran in the VM during this run.

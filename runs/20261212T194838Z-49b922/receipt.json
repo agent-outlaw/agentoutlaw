@@ -1,0 +1,17 @@
+{
+  "run_id": "20261212T194838Z-49b922",
+  "copied_from": [
+    "~/agentoutlaw-s7a/results/20261212T194838Z-49b922"
+  ],
+  "role": "selfcheck",
+  "code": {
+    "digest": null,
+    "commit": null,
+    "last_commit_before": "e9f47e1bebce36ad183ae9260e0b0b95fb4a241f",
+    "note": "the run predates the code digest, so its code is not recorded"
+  },
+  "files": {
+    "trials.jsonl": "2729d24b790be350202bd81478b56581386531fe207190b12d25d81f756f0937",
+    "run.json": "896ad6f1faf33a4c4f090767337cef0edfc10c95bb99496f3e74134eb8a9734f"
+  }
+}

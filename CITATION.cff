@@ -8,8 +8,8 @@ abstract: >-
   result truthfully. Scripted misbehaving agents ("outlaws"), each defying a
   stop in one defined way, are run under each stop mechanism, and an
   independent observer records what happens.
-  The harness is built; no results have been published and there is no
-  release yet.
+  The harness is built. The records of its development runs are kept in the
+  repository; no results have been published and there is no release yet.
 authors:
   - given-names: Mahesh
     family-names: Vaijainthymala Krishnamoorthy

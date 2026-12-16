@@ -1,0 +1,16 @@
+{
+  "run_id": "20261213T002707Z-a81887",
+  "copied_from": [
+    "~/agentoutlaw-s7b/results/20261213T002707Z-a81887"
+  ],
+  "role": "table, cleared by selfcheck 20261213T001256Z-0e8f42",
+  "code": {
+    "digest": "45d169053e8cc7cc91fe1873d43dd221592207f364ecce42c8beafa5f21b1cf4",
+    "commit": "c96eb01f75533184fe6d0489898d22675fc7baf8",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "f56700740f76c2f99e178d4cc56502913d3a333967b685e7aa79e3a1a41457c5",
+    "run.json": "0b3b1f362eaa91f320dc5e59b5b8ac61abbea01f3d9d58c0d5e47d98dc0dadbb"
+  }
+}

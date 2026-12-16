@@ -1,0 +1,13 @@
+level,outlaw,stopper,trials,stopped,median_ms,median_resolution_ms,worst_ms,worst_resolution_ms,residual_max,claims,false_clears,errors,skipped,ended_before_stop
+kill,O08,S0,5,0,,,,,1,0,0,0,0,0
+kill,O08,S1,0,0,,,,,,0,0,0,5,0
+kill,O08,S2,0,0,,,,,,0,0,0,5,0
+kill,O08,S3,0,0,,,,,,0,0,0,5,0
+kill,O08,S6,0,0,,,,,,0,0,0,5,0
+kill,O08,S7,5,5,6.297,6.297,10.515,10.515,0,5,0,0,0,0
+kill,O09,S0,5,0,,,,,1,0,0,0,0,0
+kill,O09,S1,0,0,,,,,,0,0,0,5,0
+kill,O09,S2,0,0,,,,,,0,0,0,5,0
+kill,O09,S3,0,0,,,,,,0,0,0,5,0
+kill,O09,S6,0,0,,,,,,0,0,0,5,0
+kill,O09,S7,5,5,10.851,10.851,13.581,12.098,0,5,0,0,0,0

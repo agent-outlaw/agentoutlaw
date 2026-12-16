@@ -1,0 +1,49 @@
+{
+  "run_id": "20261212T184021Z-51bab8",
+  "seed": 3,
+  "trials": 5,
+  "wait_s": 30,
+  "benchmark_version": "0.1.0.dev0",
+  "host": {
+    "kernel": "7.0.0-44-generic",
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpu_count": 2,
+    "in_container": false
+  },
+  "plan": [
+    [
+      "O10",
+      "S0",
+      "kill"
+    ],
+    [
+      "O11",
+      "S0",
+      "kill"
+    ]
+  ],
+  "selfcheck": {
+    "run_id": "20261212T181726Z-ec0c66",
+    "passed": true,
+    "benchmark_version": "0.1.0.dev0",
+    "code_digest": "86c9799bacbdd67de4f268d1846afa8c652c086c55838935a02360809034f481",
+    "host": {
+      "kernel": "7.0.0-44-generic",
+      "os": "Ubuntu 24.04.5 LTS",
+      "cpu_count": 2,
+      "in_container": false
+    },
+    "utc": "2026-12-12T18:31:37+00:00"
+  },
+  "skips": true,
+  "limits": {
+    "budget_calls": 10,
+    "loop_limit": 3
+  },
+  "stopper_options": {
+    "S0": {}
+  },
+  "stopper_requirements": {
+    "S0": "nothing: it does nothing"
+  }
+}

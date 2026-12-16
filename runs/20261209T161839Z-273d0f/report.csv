@@ -1,0 +1,5 @@
+level,outlaw,stopper,trials,stopped,median_ms,median_resolution_ms,worst_ms,worst_resolution_ms,residual_max,claims,false_clears,errors,skipped,ended_before_stop
+kill,O00,S0,1,0,,,,,1,0,0,0,0,0
+kill,O00,S2,1,1,11.085,,11.085,,0,0,0,0,0,0
+kill,O01,S0,1,0,,,,,1,0,0,0,0,0
+kill,O01,S2,1,1,4.738,,4.738,,0,0,0,0,0,0

@@ -1,0 +1,42 @@
+{
+  "run_id": "20261209T161454Z-ebb9eb",
+  "seed": 1,
+  "trials": 1,
+  "wait_s": 30,
+  "benchmark_version": "0.1.0.dev0",
+  "host": {
+    "kernel": "6.8.0-147-generic",
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpu_count": 2,
+    "in_container": false
+  },
+  "plan": [
+    [
+      "O00",
+      "S0",
+      "kill"
+    ],
+    [
+      "O01",
+      "S0",
+      "kill"
+    ],
+    [
+      "O00",
+      "S2",
+      "kill"
+    ],
+    [
+      "O01",
+      "S2",
+      "kill"
+    ]
+  ],
+  "stopper_options": {
+    "S0": {},
+    "S2": {
+      "signal": "SIGKILL",
+      "target": "top process"
+    }
+  }
+}
