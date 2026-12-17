@@ -180,7 +180,8 @@ def add(roots, exclude=(), runs=HERE, repo=REPO):
               "role": role(meta, selfchecks),
               "code": code_label(repo, meta, commits),
               "files": files}
-        (dest / "receipt.json").write_text(json.dumps(rc, indent=2) + "\n", encoding="utf-8")
+        with open(dest / "receipt.json", "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(rc, indent=2) + "\n")
         report.write(dest)
         print("kept", run_id)
     write_index(runs)
