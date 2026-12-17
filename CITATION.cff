@@ -8,8 +8,11 @@ abstract: >-
   result truthfully. Scripted misbehaving agents ("outlaws"), each defying a
   stop in one defined way, are run under each stop mechanism, and an
   independent observer records what happens.
-  The harness is built. The records of its development runs are kept in the
-  repository; no results have been published and there is no release yet.
+  The harness is built, and the first full table, every stop mechanism
+  against every outlaw it can run, at the kill and hold levels, with 30
+  trials per cell, has been run. Its results page, report and raw trial records are kept in
+  the repository, with the records of the development runs. There is no
+  release yet.
 authors:
   - given-names: Mahesh
     family-names: Vaijainthymala Krishnamoorthy

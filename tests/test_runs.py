@@ -118,6 +118,16 @@ class CommittedRuns(unittest.TestCase):
             self.assertNotIn(b"\r", (kept / "receipt.json").read_bytes())
             self.assertTrue((kept / report.HEADLINE_WITHOUT_FLAGGED).is_file())
 
+    def test_results_page_is_generated_from_the_published_run(self):
+        spec = importlib.util.spec_from_file_location("results", RUNS / "results.py")
+        res = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(res)
+        run = RUNS / res.PUBLISHED
+        self.assertTrue((run / "receipt.json").is_file(), "the published run is not kept")
+        self.assertIn("table", receipt(run)["role"])
+        self.assertEqual((REPO / "RESULTS.md").read_text(encoding="utf-8"), res.page_text(),
+                         "RESULTS.md is stale: run `python3 runs/results.py`")
+
     def test_index_is_generated_from_the_receipts(self):
         rc = receipts()
         self.assertEqual((RUNS / "INDEX.md").read_text(encoding="utf-8"), rc.index_text(RUNS),

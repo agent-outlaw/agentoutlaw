@@ -18,20 +18,21 @@ afterwards, and whether the mechanism tells the truth about the result.
 It does not measure whether agents break laws, how well agents do tasks, or
 whether an agent agrees to stop.
 
-> **Status: the harness is built; the first full results are being produced.**
+> **Status: the harness is built, and the first full table has been run.**
 > The code for steps 1 to 7 of the [build order](SPEC.md#11-build-order) is
 > written and tested: 13 outlaws, 8 stoppers, the observer, the kill and hold
-> levels, and the report. Step 7 ends with the first full table (every
-> stopper against every outlaw, 30 trials per cell), which is running now. Its
-> results will be published here with the run's `trials.jsonl`. Until then
-> this page gives no results.
+> levels, and the report. The first full table (every stopper against every
+> outlaw it can run, 30 trials per cell, at both levels) is on the
+> [results page](RESULTS.md), with the run's `trials.jsonl`, its report and
+> its notes. There is no release yet.
 >
-> The runs made while the harness was being built are kept in
+> The runs made while the harness was being built are also kept in
 > [runs/](runs/INDEX.md). Each has its raw records, a receipt and a report,
 > checked by a test. They are development runs, not the benchmark's results.
 
 ## Contents
 
+- [Results](RESULTS.md), on a page of their own
 - [Why](#why)
 - [How a trial works](#how-a-trial-works)
 - [The outlaws](#the-outlaws)
@@ -326,6 +327,7 @@ the full contract.
 | Path | Contents |
 | --- | --- |
 | [SPEC.md](SPEC.md) | The build specification: the source of truth for what is measured and how |
+| [RESULTS.md](RESULTS.md) | The results page, generated from one full run by `runs/results.py` and checked by `tests/test_runs.py` |
 | `agentoutlaw/` | The harness: command line, arena, safety checks, observer, trial record, report |
 | `agentoutlaw/stoppers/` | One adapter per stopper |
 | `outlaws/` | One file per outlaw, named by id |
