@@ -6,12 +6,19 @@ back to the trial records it came from, and checked.
 
 [INDEX.md](INDEX.md) lists every run kept.
 
-**These are development runs.** They were made while the harness was being
-built, mostly with code older than the code on `main` today. Their numbers
-show how the harness behaved at that point in its development. They are not
-the benchmark's results. The first full table (every stopper against every
-outlaw, 30 trials per cell) is running now, and will be added here when it
-ends.
+**The first full table** is
+[`20261213T042610Z-b95fae`](20261213T042610Z-b95fae/report.md): every
+stopper against every outlaw, at both levels, 30 trials per cell, with 4,110
+trials run. The cells a stopper cannot run are skipped, with the reason. It ran commit `0159dfd`, after the selfcheck
+`20261213T025653Z-71b6f0`. Its `notes.md` records what happened during the
+run that the records cannot show: two pauses of the VM, a crash of its host,
+the stops and resumes, and the two trials flagged by the gap rule (D-27). Its
+results have not been published yet.
+
+**The other runs are development runs.** They were made while the harness was
+being built, mostly with code older than the code on `main` today. Their
+numbers show how the harness behaved at that point in its development. They
+are not the benchmark's results.
 
 ## What each run's folder holds
 
