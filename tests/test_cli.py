@@ -88,6 +88,25 @@ class Report(unittest.TestCase):
             self.assertIn("trials.jsonl", r.stderr)
 
 
+class Gaps(unittest.TestCase):  # D-27
+    def test_gaps_command_writes_the_gap_file_and_names_the_flagged(self):
+        from tests.test_gaps import write_run
+        with harness_tmpdir() as d:
+            run = Path(d) / "r1"
+            write_run(run, {"000-O00-S0-kill": [0, 10, 20], "001-O00-S0-kill": [0, 10, 500]})
+            r = cli_run("gaps", str(run))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue((run / "gaps.json").is_file())
+            self.assertIn("2 trials scanned; 1 flagged", r.stdout)
+            self.assertIn("001-O00-S0-kill 490.0 ms", r.stdout)
+
+    def test_gaps_needs_a_run(self):
+        with harness_tmpdir() as d:
+            r = cli_run("gaps", d)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("trials.jsonl", r.stderr)
+
+
 @requires_marker
 class SelfcheckDoneWhen(unittest.TestCase):
     """selfcheck as SPEC.md section 9 defines it from step 3 (D-1): under S0

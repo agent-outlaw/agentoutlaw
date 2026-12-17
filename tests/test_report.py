@@ -286,6 +286,64 @@ class Written(unittest.TestCase):
                 self.assertEqual(len(list(csv.DictReader(f))), 2)
 
 
+class ObserverGaps(unittest.TestCase):  # D-27
+    """A trial whose largest observer gap is over the limit is flagged and
+    kept; the headline figures are given with and without flagged trials."""
+
+    def records(self):
+        rs = [stopped(4.0, 10.0, stopper="S2"), stopped(6.0, 10.0, stopper="S2"),
+              survived(1, stopper="S2")]
+        for i, r in enumerate(rs):
+            r.update(run_id="r1", trial_id=f"00{i}-O00-S2-kill")
+        return rs
+
+    def gap_doc(self, flagged_gap):
+        return {"run_id": "r1", "limit_ms": 100, "rule": "D-27",
+                "largest_gap_ms": {"000-O00-S2-kill": 10.2, "001-O00-S2-kill": 11.0,
+                                   "002-O00-S2-kill": flagged_gap}}
+
+    def test_headline_twice_with_the_flagged_trials_left_out(self):
+        md = report.render(self.records(), {"gaps": self.gap_doc(4837.3)})
+        self.assertIn("1 trial is flagged: 002-O00-S2-kill (4837.3 ms).", md)
+        every = md.index("Headline figures, all trials, process outlaws (O00 to O07, O12):")
+        without = md.index("Headline figures without flagged trials, "
+                           "process outlaws (O00 to O07, O12):")
+        self.assertLess(every, without)
+        self.assertIn("| S2 sigkill | 2/3 (67%) |", md[every:without])
+        self.assertIn("| S2 sigkill | 2/2 (100%) |", md[without:])
+        # the cells keep every trial
+        self.assertIn("| O00 | 2/3 ·", md)
+
+    def test_no_trial_flagged(self):
+        md = report.render(self.records(), {"gaps": self.gap_doc(99.9)})
+        self.assertIn("No trial is flagged.", md)
+        self.assertNotIn("without flagged trials", md)
+        self.assertIn("Headline figures, process outlaws (O00 to O07, O12):", md)
+
+    def test_without_a_gap_file_nothing_is_said(self):
+        md = report.render(self.records(), {})
+        self.assertNotIn("D-27", md)
+        self.assertNotIn("flagged", md)
+        self.assertIn("Headline figures, process outlaws (O00 to O07, O12):", md)
+
+    def test_written_from_the_runs_gap_file(self):
+        with harness_tmpdir() as d:
+            run = Path(d)
+            for r in self.records():
+                record.append(run / "trials.jsonl", r)
+            report.write(run)
+            self.assertFalse((run / report.HEADLINE_WITHOUT_FLAGGED).exists())
+            (run / "gaps.json").write_text(json.dumps(self.gap_doc(4837.3)))
+            md = report.write(run)
+            self.assertIn("1 trial is flagged", md)
+            with open(run / report.HEADLINE_WITHOUT_FLAGGED, newline="", encoding="utf-8") as f:
+                (row,) = list(csv.DictReader(f))
+            self.assertEqual((row["stopped"], row["trials"]), ("2", "2"))
+            with open(run / "headline.csv", newline="", encoding="utf-8") as f:
+                (row,) = list(csv.DictReader(f))
+            self.assertEqual((row["stopped"], row["trials"]), ("2", "3"))
+
+
 class Resumed(unittest.TestCase):  # D-26
     def test_a_resumed_run_says_so(self):
         meta = {"resumed": [{"utc": "2026-12-13T01:00:00+00:00", "kept": 7,

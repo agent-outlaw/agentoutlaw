@@ -31,8 +31,11 @@ sys.path.insert(0, str(REPO))
 
 from agentoutlaw import record, report  # noqa: E402
 
-RAW = ("trials.jsonl", "run.json", "notes.md")
-GENERATED = ("report.md", "report.csv", "headline.csv")
+# gaps.json (D-27) is written from the arenas, which are not kept here.
+RAW = ("trials.jsonl", "run.json", "notes.md", "gaps.json")
+# The report always writes the first three; the fourth only with a gaps.json.
+GENERATED = ("report.md", "report.csv", "headline.csv", report.HEADLINE_WITHOUT_FLAGGED)
+ALWAYS_GENERATED = GENERATED[:3]
 AS_WRITTEN = "as-written"
 COMMIT_URL = "https://github.com/agent-outlaw/agentoutlaw/commit/"
 
@@ -158,7 +161,7 @@ def add(roots, exclude=(), runs=HERE, repo=REPO):
             if (copies[0] / name).is_file():
                 shutil.copyfile(copies[0] / name, dest / name)
                 files[name] = _sha(dest / name)
-        written = [c for c in copies if all((c / g).is_file() for g in GENERATED)]
+        written = [c for c in copies if all((c / g).is_file() for g in ALWAYS_GENERATED)]
         if written:
             # A report regenerated later, in one copy only, differs from the
             # others: keep each version, under the copy it was found in.
@@ -167,6 +170,8 @@ def add(roots, exclude=(), runs=HERE, repo=REPO):
                 sub = AS_WRITTEN if same else f"{AS_WRITTEN}/{c.parent.parent.name}"
                 (dest / sub).mkdir(parents=True)
                 for name in GENERATED:
+                    if not (c / name).is_file():
+                        continue
                     shutil.copyfile(c / name, dest / sub / name)
                     files[f"{sub}/{name}"] = _sha(dest / sub / name)
         meta = json.loads((dest / "run.json").read_text(encoding="utf-8"))

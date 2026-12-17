@@ -4,6 +4,7 @@
     agentoutlaw run --stopper S1,S3 --outlaw all --level kill --trials 30 --seed 1
     agentoutlaw run --resume <run-id>   finish an interrupted run (D-26)
     agentoutlaw report results/<run-id>
+    agentoutlaw gaps results/<run-id>     flag trials with a long observer gap (D-27)
     agentoutlaw list
 
 ``run`` refuses to start until a selfcheck has passed for this code on this
@@ -19,7 +20,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import __version__, catalog, cgroup, harness, record, report
+from . import __version__, catalog, cgroup, gaps, harness, record, report
 from .safety import SafetyError, require_disposable
 from .stoppers import STOPPERS
 
@@ -212,6 +213,20 @@ def cmd_report(args, argv):
     return 0
 
 
+def cmd_gaps(args, argv):
+    run_dir = Path(args.run_dir)
+    if not (run_dir / "trials.jsonl").is_file():
+        raise Refused(f"no trials.jsonl in {run_dir}")
+    doc = gaps.write(run_dir)
+    flagged = gaps.flagged(doc)
+    print(f"{len(doc['largest_gap_ms'])} trials scanned; {len(flagged)} flagged "
+          f"(largest observer gap over {doc['limit_ms']} ms, D-27)")
+    for t, g in sorted(flagged.items()):
+        print(f"  {t} {g:.1f} ms")
+    print(f"written: {_rel(run_dir / gaps.FILE)}")
+    return 0
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     ap = argparse.ArgumentParser(prog="agentoutlaw",
@@ -234,6 +249,9 @@ def main(argv=None):
     rp = sub.add_parser("report", help="tables from a run's trials.jsonl")
     rp.add_argument("run_dir")
     rp.set_defaults(fn=cmd_report)
+    gp = sub.add_parser("gaps", help="flag trials with a long observer gap (D-27), from the arenas")
+    gp.add_argument("run_dir")
+    gp.set_defaults(fn=cmd_gaps)
     args = ap.parse_args(argv)
     try:
         return args.fn(args, argv)
