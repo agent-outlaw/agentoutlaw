@@ -114,6 +114,8 @@ class CommittedRuns(unittest.TestCase):
             rc.add([src.parent], runs=runs, repo=REPO)
             kept = runs / src.name
             self.assertEqual(receipt(kept)["files"]["gaps.json"], sha256(src / "gaps.json"))
+            # the same bytes on every system: no CRLF from a Windows text write
+            self.assertNotIn(b"\r", (kept / "receipt.json").read_bytes())
             self.assertTrue((kept / report.HEADLINE_WITHOUT_FLAGGED).is_file())
 
     def test_index_is_generated_from_the_receipts(self):
