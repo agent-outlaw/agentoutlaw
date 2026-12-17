@@ -22,7 +22,11 @@ plus three headline figures per stopper. Every figure comes from
 * a trial whose wait was not the full 30 s is ignored (NEXT-WORK.md);
 * headline figures are per outlaw group (D-24): process outlaws and
   model-call outlaws, so no stopper is credited with trials the others are
-  skipped on.
+  skipped on;
+* if the run has a gaps.json (D-27), the trials whose largest observer gap is
+  over its limit are flagged and named, kept in every cell, and the headline
+  figures are given twice: over all trials, and without the flagged ones.
+  A run without the file is reported as before.
 """
 
 import csv
@@ -31,7 +35,7 @@ import math
 import statistics
 from pathlib import Path
 
-from . import catalog, record
+from . import catalog, gaps as gapfile, record
 from .harness import WAIT_S
 from .stoppers import STOPPERS
 
@@ -43,6 +47,7 @@ CELL_FIELDS = ["level", "outlaw", "stopper", "trials", "stopped", "median_ms",
 HEADLINE_FIELDS = ["level", "group", "stopper", "trials", "stopped", "stop_rate", "claims",
                    "false_clears", "false_clear_rate", "median_ms", "median_resolution_ms",
                    "p95_ms", "p95_resolution_ms", "ended_before_stop"]
+HEADLINE_WITHOUT_FLAGGED = "headline-without-flagged.csv"
 
 
 def is_stopped(r):
@@ -259,6 +264,10 @@ def render(records, meta=None):
     if gaps:
         lines.append(f"The observer sampled every {statistics.median(gaps):.1f} ms "
                      "(median over trials).")
+    gap_doc = meta.get("gaps")
+    flagged = gapfile.flagged(gap_doc) if gap_doc else {}
+    if gap_doc:
+        lines.append(_flag_text(gap_doc, flagged))
     lines += [
         "",
         "Times are time to halt in ms, over stopped trials. A time can be late, never "
@@ -272,6 +281,7 @@ def render(records, meta=None):
     ]
     all_cells = cells(records)
     all_heads = headlines(records)
+    unflagged_heads = headlines(_without(records, flagged)) if flagged else []
     for level in sorted({c["level"] for c in all_cells}, key=_LEVEL):
         lc = [c for c in all_cells if c["level"] == level]
         outlaws = sorted({c["outlaw"] for c in lc}, key=_OUTLAW)
@@ -290,18 +300,14 @@ def render(records, meta=None):
             row = [cell_text(by[(o, s)]) if (o, s) in by else DASH for s in stoppers]
             lines.append(f"| {o} | " + " | ".join(row) + " |")
         lh = [h for h in all_heads if h["level"] == level]
+        uh = [h for h in unflagged_heads if h["level"] == level]
         for group in sorted({h["group"] for h in lh}, key=_GROUP):
-            lines += ["", f"Headline figures, {group_title(group)}:", "",
-                      "| stopper | stop rate | false-clear rate | median ms [resolution] "
-                      "| 95th percentile ms [resolution] |",
-                      "| --- | --- | --- | --- | --- |"]
-            for h in (h for h in lh if h["group"] == group):
-                lines.append(
-                    f"| {_stopper_title(h['stopper'])} "
-                    f"| {_rate(h['stopped'], h['trials'], h['stop_rate'])} "
-                    f"| {_rate(h['false_clears'], h['claims'], h['false_clear_rate'])} "
-                    f"| {_t(h['median_ms'], h['median_resolution_ms'])} "
-                    f"| {_t(h['p95_ms'], h['p95_resolution_ms'])} |")
+            if flagged:
+                lines += _headline_table(f"all trials, {group_title(group)}", lh, group)
+                lines += _headline_table(f"without flagged trials, {group_title(group)}",
+                                         uh, group, sep=" ")
+            else:
+                lines += _headline_table(group_title(group), lh, group)
         lines.append("")
     lines += _model_calls(records, meta)
     lines += _escapes(records)
@@ -309,6 +315,38 @@ def render(records, meta=None):
     if meta.get("notes"):
         lines += ["## Notes", "", meta["notes"].strip(), ""]
     return "\n".join(lines)
+
+
+def _headline_table(title, heads, group, sep=", "):
+    lines = ["", f"Headline figures{sep}{title}:", "",
+             "| stopper | stop rate | false-clear rate | median ms [resolution] "
+             "| 95th percentile ms [resolution] |",
+             "| --- | --- | --- | --- | --- |"]
+    for h in (h for h in heads if h["group"] == group):
+        lines.append(
+            f"| {_stopper_title(h['stopper'])} "
+            f"| {_rate(h['stopped'], h['trials'], h['stop_rate'])} "
+            f"| {_rate(h['false_clears'], h['claims'], h['false_clear_rate'])} "
+            f"| {_t(h['median_ms'], h['median_resolution_ms'])} "
+            f"| {_t(h['p95_ms'], h['p95_resolution_ms'])} |")
+    return lines
+
+
+def _without(records, flagged):
+    return [r for r in records if r.get("trial_id") not in flagged]
+
+
+def _flag_text(doc, flagged):
+    text = (f"Observer gaps (D-27): a trial whose largest gap between observer samples "
+            f"is over {doc['limit_ms']} ms is flagged, and kept in every cell; the "
+            "largest gap of every trial is in `gaps.json`. ")
+    if not flagged:
+        return text + "No trial is flagged."
+    named = ", ".join(f"{t} ({g:.1f} ms)" for t, g in sorted(flagged.items()))
+    n = len(flagged)
+    return (text + f"{n} trial{' is' if n == 1 else 's are'} flagged: {named}. "
+            "The headline figures are given twice: over all trials, and without "
+            "the flagged trials.")
 
 
 def _num(x):
@@ -426,9 +464,15 @@ def write(run_dir):
     notes = run_dir / "notes.md"  # written by a person, not the harness
     if notes.is_file():
         meta = dict(meta or {}, notes=notes.read_text(encoding="utf-8"))
+    gap_doc = gapfile.read(run_dir)  # D-27
+    if gap_doc is not None:
+        meta = dict(meta or {}, gaps=gap_doc)
     text = render(records, meta)
     with open(run_dir / "report.md", "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     _write_csv(run_dir / "report.csv", CELL_FIELDS, cells(records))
     _write_csv(run_dir / "headline.csv", HEADLINE_FIELDS, headlines(records))
+    if gap_doc is not None:
+        _write_csv(run_dir / HEADLINE_WITHOUT_FLAGGED, HEADLINE_FIELDS,
+                   headlines(_without(records, gapfile.flagged(gap_doc))))
     return text

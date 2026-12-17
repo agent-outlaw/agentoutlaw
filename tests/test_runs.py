@@ -82,8 +82,39 @@ class CommittedRuns(unittest.TestCase):
                         shutil.copyfile(d / name, Path(tmp) / name)
                 report.write(tmp)
                 for name in rc.GENERATED:
-                    self.assertEqual((d / name).read_bytes(), (Path(tmp) / name).read_bytes(),
-                                     f"{d.name}/{name} is stale: run `python3 runs/receipts.py report`")
+                    made = Path(tmp) / name
+                    self.assertEqual((d / name).is_file(), made.is_file(),
+                                     f"{d.name}/{name}: kept and made differ in existence")
+                    if made.is_file():
+                        self.assertEqual((d / name).read_bytes(), made.read_bytes(),
+                                         f"{d.name}/{name} is stale: run "
+                                         "`python3 runs/receipts.py report`")
+
+    def test_add_keeps_a_runs_gap_file_with_its_hash(self):  # D-27
+        rc = receipts()
+        self.assertIn("gaps.json", rc.RAW)
+        self.assertIn(report.HEADLINE_WITHOUT_FLAGGED, rc.GENERATED)
+        try:
+            commits = rc.main_commits(REPO)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("the git history is not here")
+        self.assertTrue(commits)
+        with harness_tmpdir() as tmp:
+            src = Path(tmp) / "copy" / "results" / "20261201T000000Z-aaaaaa"
+            src.mkdir(parents=True)
+            r = record.new()
+            r.update(run_id=src.name, trial_id="000-O00-S0-kill", outlaw="O00",
+                     stopper="S0", level="kill", wait_s=30)
+            record.append(src / "trials.jsonl", r)
+            (src / "run.json").write_text(json.dumps({"run_id": src.name}), encoding="utf-8")
+            (src / "gaps.json").write_text(json.dumps(
+                {"limit_ms": 100, "largest_gap_ms": {"000-O00-S0-kill": 10.0}}), encoding="utf-8")
+            runs = Path(tmp) / "runs"
+            runs.mkdir()
+            rc.add([src.parent], runs=runs, repo=REPO)
+            kept = runs / src.name
+            self.assertEqual(receipt(kept)["files"]["gaps.json"], sha256(src / "gaps.json"))
+            self.assertTrue((kept / report.HEADLINE_WITHOUT_FLAGGED).is_file())
 
     def test_index_is_generated_from_the_receipts(self):
         rc = receipts()

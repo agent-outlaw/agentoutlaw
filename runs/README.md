@@ -20,12 +20,16 @@ ends.
 | `trials.jsonl` | One record per trial, as the harness wrote it (SPEC.md section 6) |
 | `run.json` | The run's settings: seed, plan, host, stopper options, and the selfcheck that cleared it |
 | `notes.md` | Only for some runs: notes written by hand at the time, about events the records cannot show |
+| `gaps.json` | Only for some runs: each trial's largest gap between observer samples, written from the arenas by `agentoutlaw gaps` (D-27) |
 | `receipt.json` | The SHA-256 of every file kept, where the run was copied from, its role and its code |
 | `report.md`, `report.csv`, `headline.csv` | The report that today's report code makes of `trials.jsonl` |
+| `headline-without-flagged.csv` | Only with a `gaps.json`: the headline figures without the trials it flags (D-27) |
 | `as-written/` | The report written when the run was made, by the code of the time. Where two copies of a run held different versions of that report, each version is kept under the name of its copy |
 
 The arenas are not kept. They hold each trial's working files, which come to
-several gigabytes for a full table. Nothing in a report is read from them.
+several gigabytes for a full table. Nothing in a report is read from them:
+the one figure taken from them, each trial's largest observer gap, is kept in
+`gaps.json`.
 
 ## The index
 
@@ -58,8 +62,9 @@ several gigabytes for a full table. Nothing in a report is read from them.
 - any raw file's SHA-256 is not the one in its receipt, or a file is present
   without a receipt;
 - any record's `run_id` is not its run's, or a trial id repeats;
-- `report.md`, `report.csv` or `headline.csv` is not exactly what today's
-  report code makes of the run's records. When the report code changes, the
+- `report.md`, `report.csv`, `headline.csv` or `headline-without-flagged.csv`
+  is not exactly what today's report code makes of the run's records (and
+  `gaps.json`, where there is one), or one is kept that the code does not make. When the report code changes, the
   reports are regenerated and the change shows in the diff;
 - `INDEX.md` is not exactly what `receipts.py` generates;
 - a commit named in a receipt does not have the run's code digest. This check
