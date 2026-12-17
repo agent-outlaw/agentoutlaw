@@ -13,7 +13,7 @@ trials run. The cells a stopper cannot run are skipped, with the reason. It ran 
 `20261213T025653Z-71b6f0`. Its `notes.md` records what happened during the
 run that the records cannot show: two pauses of the VM, a crash of its host,
 the stops and resumes, and the two trials flagged by the gap rule (D-27). Its
-results have not been published yet.
+results are on the [results page](../RESULTS.md).
 
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today. Their
