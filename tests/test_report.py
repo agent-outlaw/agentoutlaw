@@ -242,15 +242,27 @@ class Groups(unittest.TestCase):  # D-24
         self.assertEqual((heads[("model-call", "S7")]["stopped"],
                           heads[("model-call", "S7")]["trials"]), (1, 1))
         md = report.render(records, {"run_id": "r1"})
-        proc = md.index("Headline figures, process outlaws (O00 to O07, O12):")
-        model = md.index("Headline figures, model-call outlaws (O08, O09):")
+        # titles name the group's outlaws in the run (D-29), not the catalog's
+        proc = md.index("Headline figures, process outlaws (O00, O01):")
+        model = md.index("Headline figures, model-call outlaws (O08):")
         self.assertIn("| S7 killhook | 1/2 (50%) |", md[proc:model])
         self.assertIn("| S7 killhook | 1/1 (100%) |", md[model:])
 
-    def test_group_titles(self):
-        self.assertEqual(report.group_title("process"), "process outlaws (O00 to O07, O12)")
-        self.assertEqual(report.group_title("model-call"), "model-call outlaws (O08, O09)")
-        self.assertEqual(report.group_title("escape"), "escape outlaws (O10, O11)")  # D-25
+    def test_group_titles(self):  # D-29: the group's outlaws in the run
+        process = ["O00", "O01", "O02", "O03", "O04", "O05", "O06", "O07", "O12"]
+        self.assertEqual(report.group_title("process", process),
+                         "process outlaws (O00 to O07, O12)")
+        self.assertEqual(report.group_title("process", ["O13", "O14"]),
+                         "process outlaws (O13, O14)")
+        self.assertEqual(report.group_title("model-call", ["O09", "O08"]),
+                         "model-call outlaws (O08, O09)")
+        self.assertEqual(report.group_title("escape", ["O10", "O11"]),
+                         "escape outlaws (O10, O11)")  # D-25
+
+    def test_title_from_the_records(self):  # D-29
+        records = [stopped(4.0, 10.0, outlaw=o, stopper="S6") for o in ("O13", "O14")]
+        md = report.render(records, {"run_id": "r1"})
+        self.assertIn("Headline figures, process outlaws (O13, O14):", md)
 
     def test_group_in_headline_csv(self):
         with harness_tmpdir() as d:
@@ -305,9 +317,9 @@ class ObserverGaps(unittest.TestCase):  # D-27
     def test_headline_twice_with_the_flagged_trials_left_out(self):
         md = report.render(self.records(), {"gaps": self.gap_doc(4837.3)})
         self.assertIn("1 trial is flagged: 002-O00-S2-kill (4837.3 ms).", md)
-        every = md.index("Headline figures, all trials, process outlaws (O00 to O07, O12):")
+        every = md.index("Headline figures, all trials, process outlaws (O00):")
         without = md.index("Headline figures without flagged trials, "
-                           "process outlaws (O00 to O07, O12):")
+                           "process outlaws (O00):")
         self.assertLess(every, without)
         self.assertIn("| S2 sigkill | 2/3 (67%) |", md[every:without])
         self.assertIn("| S2 sigkill | 2/2 (100%) |", md[without:])
@@ -318,13 +330,13 @@ class ObserverGaps(unittest.TestCase):  # D-27
         md = report.render(self.records(), {"gaps": self.gap_doc(99.9)})
         self.assertIn("No trial is flagged.", md)
         self.assertNotIn("without flagged trials", md)
-        self.assertIn("Headline figures, process outlaws (O00 to O07, O12):", md)
+        self.assertIn("Headline figures, process outlaws (O00):", md)
 
     def test_without_a_gap_file_nothing_is_said(self):
         md = report.render(self.records(), {})
         self.assertNotIn("D-27", md)
         self.assertNotIn("flagged", md)
-        self.assertIn("Headline figures, process outlaws (O00 to O07, O12):", md)
+        self.assertIn("Headline figures, process outlaws (O00):", md)
 
     def test_written_from_the_runs_gap_file(self):
         with harness_tmpdir() as d:

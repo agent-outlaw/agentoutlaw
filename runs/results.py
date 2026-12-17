@@ -202,14 +202,14 @@ def flag_change_line(records, flagged, level, group):
 
 def headline_lines(records, flagged, level, group):
     heads = report.headlines(_level_group(records, level, group))
+    title = report.group_title(group, report.outlaws_in(records, level, group))
     lines = []
     if group == "process":
-        lines += report._headline_table(report.group_title(group), heads, group)
+        lines += report._headline_table(title, heads, group)
         after = coverage_lines(records, level, group)
     else:
         cannot = [h for h in heads if h["trials"] == 0 and h["ended_before_stop"] == 0]
-        lines += report._headline_table(report.group_title(group),
-                                        [h for h in heads if h not in cannot], group)
+        lines += report._headline_table(title, [h for h in heads if h not in cannot], group)
         after = ([f"{_and(report._stopper_title(h['stopper']) for h in cannot)} cannot run "
                   "these outlaws at this level."] if cannot else [])
     change = flag_change_line(records, flagged, level, group)

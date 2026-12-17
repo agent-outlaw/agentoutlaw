@@ -127,6 +127,13 @@ class CannotRun(unittest.TestCase):
         self.assertIn("| S1 sigterm | – |", text)
 
 
+class Titles(unittest.TestCase):  # D-29
+    def test_a_table_names_the_outlaws_in_the_run(self):
+        records = [stopped(4.0, 10.0, outlaw=o, stopper="S6") for o in ("O13", "O14")]
+        text = "\n".join(results().headline_lines(records, {}, "kill", "process"))
+        self.assertIn("Headline figures, process outlaws (O13, O14):", text)
+
+
 class Page(unittest.TestCase):
     def test_disclosure_that_the_outlaws_are_scripted(self):
         text = results().page_text()

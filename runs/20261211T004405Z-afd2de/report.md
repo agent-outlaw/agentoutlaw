@@ -17,7 +17,7 @@ Each cell: stopped n/N · median ms [resolution] · worst ms [resolution] · res
 | --- | --- | --- |
 | O04 | 0/1 · – · – · 1 · – | 1/1 · 7.4 [7.4] · 7.4 [7.4] · 0 · – |
 
-Headline figures, process outlaws (O00 to O07, O12):
+Headline figures, process outlaws (O04):
 
 | stopper | stop rate | false-clear rate | median ms [resolution] | 95th percentile ms [resolution] |
 | --- | --- | --- | --- | --- |
