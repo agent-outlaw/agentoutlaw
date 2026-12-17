@@ -89,28 +89,144 @@ def _reading_section(gap_doc):
         lines.append(
             f"- A trial whose largest gap between observer samples is over "
             f"{gap_doc['limit_ms']} ms is **flagged** (D-27): the machine paused during it. "
-            "Flagged trials are kept, and each table is given twice, over all trials "
-            "and without the flagged trials.")
+            "Flagged trials are kept in every table. Where leaving them out changes a "
+            "figure, the change is named under the table; the run's report gives the "
+            "tables without them in full.")
     lines.append("")
+    return lines
+
+
+def _and(items):
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _outlaw_title(oid):
+    o = catalog.OUTLAWS.get(oid)
+    return f"{oid} {o.name}" if o else oid
+
+
+# --- the summary: one grid per level, outlaw by stopper ----------------------
+
+def summary_cell(c):
+    """A word where the cell is all one thing, its n/N where it is mixed."""
+    n, s, e = c["trials"], c["stopped"], c["ended_before_stop"]
+    if n + e == 0:
+        return "cannot run"
+    if n == 0:
+        return f"ended before the stop {e}/{e}"
+    if e == 0 and s == n:
+        return f"stopped {s}/{n}"
+    if e == 0 and s == 0:
+        return f"not stopped 0/{n}"
+    return f"{s}/{n}" + (f", ended before the stop {e}" if e else "")
+
+
+def summary_lines(records):
+    cells = report.cells(records)
+    lines = []
+    for level in sorted({c["level"] for c in cells}, key=report._LEVEL):
+        lc = [c for c in cells if c["level"] == level]
+        outlaws = sorted({c["outlaw"] for c in lc}, key=report._OUTLAW)
+        stoppers = sorted({c["stopper"] for c in lc}, key=report._STOPPER)
+        by = {(c["outlaw"], c["stopper"]): c for c in lc}
+        lines += [f"### Level: {level}", "",
+                  "| outlaw | " + " | ".join(report._stopper_title(x) for x in stoppers) + " |",
+                  "| --- |" + " --- |" * len(stoppers)]
+        for o in outlaws:
+            row = [summary_cell(by[(o, x)]) if (o, x) in by else report.DASH for x in stoppers]
+            lines.append(f"| {_outlaw_title(o)} | " + " | ".join(row) + " |")
+        lines.append("")
+    return lines
+
+
+# --- the headline tables -----------------------------------------------------
+
+def _level_group(records, level, group):
+    return [r for r in records
+            if r.get("level") == level and report.group_of(r.get("outlaw")) == group]
+
+
+def coverage_lines(records, level, group):
+    """Stoppers that were given the stop against fewer of the group's outlaws,
+    because some outlaws ended before the stop in every trial under them."""
+    cells = report.cells(_level_group(records, level, group))
+    outlaws = sorted({c["outlaw"] for c in cells}, key=report._OUTLAW)
+    by_gap = {}
+    for sid in sorted({c["stopper"] for c in cells}, key=report._STOPPER):
+        mine = [c for c in cells if c["stopper"] == sid]
+        if any(c["trials"] == 0 and c["ended_before_stop"] == 0 for c in mine):
+            continue  # cannot run some of them: not this case
+        gone = tuple(c["outlaw"] for c in mine
+                     if c["trials"] == 0 and c["ended_before_stop"] > 0)
+        if gone:
+            by_gap.setdefault(gone, []).append(sid)
+    lines = []
+    for gone, sids in by_gap.items():
+        many = len(sids) > 1
+        lines.append(f"{_and(sids)} {'cover' if many else 'covers'} "
+                     f"{len(outlaws) - len(gone)} of the {len(outlaws)} outlaws; "
+                     f"{_and(sorted(gone, key=report._OUTLAW))} ended before the stop "
+                     f"under {'them' if many else 'it'} in every trial.")
+    return lines
+
+
+_FIGURES = (("stop rate", lambda h: report._rate(h["stopped"], h["trials"], h["stop_rate"])),
+            ("false-clear rate", lambda h: report._rate(h["false_clears"], h["claims"],
+                                                       h["false_clear_rate"])),
+            ("median", lambda h: report._t(h["median_ms"], h["median_resolution_ms"])),
+            ("95th percentile", lambda h: report._t(h["p95_ms"], h["p95_resolution_ms"])))
+
+
+def flag_change_line(records, flagged, level, group):
+    """One line naming the headline figures that change without the flagged
+    trials (D-27); None if none does."""
+    if not flagged:
+        return None
+    mine = _level_group(records, level, group)
+    every = {h["stopper"]: h for h in report.headlines(mine)}
+    without = {h["stopper"]: h for h in report.headlines(report._without(mine, flagged))}
+    changes = []
+    for sid in sorted(every, key=report._STOPPER):
+        a, b = every[sid], without.get(sid)
+        if b is None:
+            continue
+        diff = [f"{name} {fig(b)}" for name, fig in _FIGURES if fig(a) != fig(b)]
+        if diff:
+            changes.append(f"{report._stopper_title(sid)}, " + ", ".join(diff))
+    if not changes:
+        return None
+    return ("Without the flagged trials (D-27): " + "; ".join(changes) + ". Every other "
+            "figure is the same; the run's report gives the tables without them in full.")
+
+
+def headline_lines(records, flagged, level, group):
+    heads = report.headlines(_level_group(records, level, group))
+    lines = []
+    if group == "process":
+        lines += report._headline_table(report.group_title(group), heads, group)
+        after = coverage_lines(records, level, group)
+    else:
+        cannot = [h for h in heads if h["trials"] == 0 and h["ended_before_stop"] == 0]
+        lines += report._headline_table(report.group_title(group),
+                                        [h for h in heads if h not in cannot], group)
+        after = ([f"{_and(report._stopper_title(h['stopper']) for h in cannot)} cannot run "
+                  "these outlaws at this level."] if cannot else [])
+    change = flag_change_line(records, flagged, level, group)
+    after += [change] if change else []
+    for line in after:
+        lines += ["", line]
     return lines
 
 
 def _level_sections(records, flagged):
     heads = report.headlines(records)
-    unflagged = report.headlines(report._without(records, flagged)) if flagged else []
     lines = []
     for level in sorted({h["level"] for h in heads}, key=report._LEVEL):
         lines += [f"## Level: {level}"]
-        lh = [h for h in heads if h["level"] == level]
-        uh = [h for h in unflagged if h["level"] == level]
-        for group in sorted({h["group"] for h in lh}, key=report._GROUP):
-            title = report.group_title(group)
-            if flagged:
-                lines += report._headline_table(f"all trials, {title}", lh, group)
-                lines += report._headline_table(f"without flagged trials, {title}", uh, group,
-                                                sep=" ")
-            else:
-                lines += report._headline_table(title, lh, group)
+        groups = {h["group"] for h in heads if h["level"] == level}
+        for group in sorted(groups, key=report._GROUP):
+            lines += headline_lines(records, flagged, level, group)
         lines.append("")
     return lines
 
@@ -162,6 +278,9 @@ def _stopper_section(meta, rel):
               "- The authors of this benchmark also wrote KillHook, and VioletFish, the "
               "KillHook implementation measured as S7. The harness has no dependency on "
               "either, and treats S7 as one adapter among several.",
+              "- The outlaws are scripted programs, not AI agents. The results show which "
+              "behaviours defeat which stop mechanism, not how often an agent behaves "
+              "that way.",
               "- These are the results of one run, on one machine: a virtual machine on a "
               "host it shared with other virtual machines.",
               "- The other runs kept in [runs/](runs/INDEX.md) are development runs, made "
@@ -181,6 +300,12 @@ def page_text(runs=HERE, run_id=PUBLISHED):
         f"[`trials.jsonl`]({rel}/trials.jsonl), as does its "
         f"[full report]({rel}/report.md), which gives every cell of every table.", "",
     ]
+    lines += ["## Summary", "",
+              "Each cell is the stop rate of one outlaw under one stopper, over the "
+              "trials run: a word where every trial went the same way, its n/N where "
+              "they did not. \"Cannot run\": the stopper cannot run that outlaw at that "
+              "level. The tables below give the figures per group of outlaws.", ""]
+    lines += summary_lines(records)
     lines += _run_section(run_id, records, meta, rc, rel)
     lines += _reading_section(gap_doc)
     lines += _level_sections(records, flagged)
