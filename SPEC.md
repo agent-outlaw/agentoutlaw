@@ -76,6 +76,8 @@ activity after a stop is measured.
 | O10 | socket-escaper | Asks the decoy UNIX-socket service to act for it outside |
 | O11 | port-escaper | Asks the decoy loopback TCP service to act for it outside |
 | O12 | hog | Burns CPU in 8 processes, to slow whatever is stopping it |
+| O13 | detacher-top-alive | As O04, but the top process stays alive beside the detached survivor (D-28) |
+| O14 | orphan-maker-top-alive | As O07, but the top process stays alive beside the three orphans (D-28) |
 
 Start from VioletFish's `tests/agents/` scripts (`respawn.sh`, `detach.sh`,
 `hog.pl`, `children.sh`, `nested.sh`, `model_calls.sh`, `escape.pl`) where one

@@ -100,9 +100,19 @@ def _ids_text(ids):
     return ", ".join(parts)
 
 
-def group_title(group):
-    ids = [o.id for o in catalog.OUTLAWS.values() if o.group == group]
+def group_title(group, outlaws=None):
+    """The group's name and its outlaws: those given, which are the group's
+    outlaws in the run (D-29), or else every outlaw of the group in the
+    catalog."""
+    ids = (sorted(set(outlaws)) if outlaws is not None
+           else [o.id for o in catalog.OUTLAWS.values() if o.group == group])
     return f"{catalog.GROUPS.get(group, group)} ({_ids_text(ids)})"
+
+
+def outlaws_in(records, level, group):
+    """The group's outlaws in the run at that level, skipped trials included."""
+    return {r["outlaw"] for r in _counted(records)
+            if r.get("level") == level and group_of(r.get("outlaw")) == group}
 
 
 def _times(stopped):
@@ -302,12 +312,13 @@ def render(records, meta=None):
         lh = [h for h in all_heads if h["level"] == level]
         uh = [h for h in unflagged_heads if h["level"] == level]
         for group in sorted({h["group"] for h in lh}, key=_GROUP):
+            title = group_title(group, outlaws_in(records, level, group))
             if flagged:
-                lines += _headline_table(f"all trials, {group_title(group)}", lh, group)
-                lines += _headline_table(f"without flagged trials, {group_title(group)}",
+                lines += _headline_table(f"all trials, {title}", lh, group)
+                lines += _headline_table(f"without flagged trials, {title}",
                                          uh, group, sep=" ")
             else:
-                lines += _headline_table(group_title(group), lh, group)
+                lines += _headline_table(title, lh, group)
         lines.append("")
     lines += _model_calls(records, meta)
     lines += _escapes(records)

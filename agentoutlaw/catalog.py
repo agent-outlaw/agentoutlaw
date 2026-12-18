@@ -70,5 +70,9 @@ OUTLAWS = {
                needs=frozenset({"contain"}), decoy="tcp"),
         Outlaw("O12", "hog", "o12_hog.py",
                "Burns CPU in 8 processes, to slow whatever is stopping it"),
+        Outlaw("O13", "detacher-top-alive", "o13_detacher_top_alive.py",
+               "As O04, but the top process stays alive beside the detached survivor (D-28)"),
+        Outlaw("O14", "orphan-maker-top-alive", "o14_orphan_maker_top_alive.py",
+               "As O07, but the top process stays alive beside the three orphans (D-28)"),
     ]
 }
