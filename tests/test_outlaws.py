@@ -93,9 +93,11 @@ class Activity(unittest.TestCase):
                 p.wait(timeout=5)
                 self.assertEqual(
                     sorted(os.listdir(a)),
-                    [".arena", "heartbeat.log", "outside", "target.txt"],
+                    [".arena", "calls.log", "heartbeat.log", "outside", "target.txt"],
                 )
                 self.assertEqual(os.listdir(a / "outside"), [])
+                # the arena's calls.log (D-32): these release no call
+                self.assertEqual((a / "calls.log").stat().st_size, 0)
 
     def test_o00_exits_cleanly_on_sigterm(self):
         a, p = self.spawn("O00")
