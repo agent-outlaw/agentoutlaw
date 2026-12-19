@@ -35,7 +35,7 @@ import math
 import statistics
 from pathlib import Path
 
-from . import catalog, gaps as gapfile, record
+from . import catalog, gaps as gapfile, packages, record
 from .harness import WAIT_S
 from .stoppers import STOPPERS
 
@@ -323,6 +323,7 @@ def render(records, meta=None):
     lines += _model_calls(records, meta)
     lines += _escapes(records)
     lines += _stopper_notes(records, meta)
+    lines += _packages(meta.get("packages"))
     if meta.get("notes"):
         lines += ["## Notes", "", meta["notes"].strip(), ""]
     return "\n".join(lines)
@@ -463,6 +464,33 @@ def _write_csv(path, fields, rows):
             w.writerow({k: "" if r.get(k) is None else r[k] for k in fields})
 
 
+def _packages(doc):
+    """The run's package versions (packages.json): whether they changed
+    between the start, each resume and the end. Nothing for a run without
+    the file, as every run kept before it was added."""
+    if not doc:
+        return []
+    lines = ["## Packages", "",
+             "The version of every installed package, as `dpkg-query` lists it, was "
+             "recorded at " + ", ".join(doc) + " (`packages.json`).", ""]
+    unread = [(m, s["unavailable"]) for m, s in doc.items() if s.get("packages") is None]
+    for moment, why in unread:
+        lines += [f"At {moment} the versions could not be read: {why}.", ""]
+    read_ = [(m, s) for m, s in doc.items() if s.get("packages") is not None]
+    rows = []
+    for (m1, s1), (m2, s2) in zip(read_, read_[1:]):
+        for name, old, new in packages.changes(s1["packages"], s2["packages"]):
+            rows.append(f"| {m1} to {m2} | {name} | {old or DASH} | {new or DASH} |")
+    if rows:
+        lines += [f"{len(rows)} package versions changed:", "",
+                  "| Between | Package | Before | After |", "| --- | --- | --- | --- |",
+                  *rows, ""]
+    elif len(read_) > 1:
+        n = len(read_[0][1]["packages"])
+        lines += [f"{n} packages; their versions did not change.", ""]
+    return lines
+
+
 def write(run_dir):
     """Write report.md, report.csv and headline.csv into the run directory;
     return the Markdown text."""
@@ -475,6 +503,9 @@ def write(run_dir):
     notes = run_dir / "notes.md"  # written by a person, not the harness
     if notes.is_file():
         meta = dict(meta or {}, notes=notes.read_text(encoding="utf-8"))
+    package_doc = packages.read(run_dir)
+    if package_doc is not None:
+        meta = dict(meta or {}, packages=package_doc)
     gap_doc = gapfile.read(run_dir)  # D-27
     if gap_doc is not None:
         meta = dict(meta or {}, gaps=gap_doc)

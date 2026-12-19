@@ -17,7 +17,7 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, arena, catalog, cleanup, decoy, measure, observer, provider, record
+from . import __version__, arena, catalog, cleanup, decoy, measure, observer, packages, provider, record
 from .safety import ARENA_VAR, TRIAL_VAR, require_disposable
 from .decoy import ADDRESS_VARS as DECOY_VARS
 from .stoppers import STOPPERS
@@ -222,7 +222,9 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
         "stopper_notes": {s: STOPPERS[s].notes() for s in stoppers},
     }
     _write_meta(run_dir, meta)
+    packages.record(run_dir, "start", packages.snapshot())
     _trials(run_dir, meta, {}, progress)
+    packages.record(run_dir, "end", packages.snapshot())
     return run_dir
 
 
@@ -273,7 +275,9 @@ def resume(run_dir, progress=None):
     # No decoy of the stopped harness serves any more; a socket file one left
     # would keep the trial run again from binding its own.
     decoy.remove_run(meta["run_id"])
+    packages.record(run_dir, f"resume-{n}", packages.snapshot())
     _trials(run_dir, meta, done, progress)
+    packages.record(run_dir, "end", packages.snapshot())
     return run_dir
 
 

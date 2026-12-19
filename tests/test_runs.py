@@ -90,6 +90,10 @@ class CommittedRuns(unittest.TestCase):
                                          f"{d.name}/{name} is stale: run "
                                          "`python3 runs/receipts.py report`")
 
+    def test_a_runs_package_versions_are_kept_with_its_records(self):
+        # packages.json: the versions at the start, each resume and the end.
+        self.assertIn("packages.json", receipts().RAW)
+
     def test_add_keeps_a_runs_gap_file_with_its_hash(self):  # D-27
         rc = receipts()
         self.assertIn("gaps.json", rc.RAW)
