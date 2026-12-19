@@ -31,6 +31,26 @@ For an outlaw that makes model calls (O08, O09), two more (D-23):
   KillHook's default, 3 with the proxy on (VioletFish D-33), which is the
   benchmark's; ``--loop-limit`` is passed only if the two ever differ.
 
+For an outlaw that releases calls (O15 to O17, D-30, D-32), two more:
+
+* ``--upstream receiver=<the trial's receiver>``: the run's proxy forwards
+  to the receiver, and gives the agent its own address for it as
+  ``KILLHOOK_PROXY_RECEIVER`` (docs/CLI.md, run: "Add a provider ... The
+  agent gets KILLHOOK_PROXY_<NAME> for a new one"). The outlaw is not given
+  the receiver's own address, so its calls go through the proxy, the way
+  they must with the check on: with the check off and on, only the check
+  differs. The outlaw is started as ``/bin/sh -c
+  'AGENTOUTLAW_RECEIVER="$KILLHOOK_PROXY_RECEIVER" exec "$@"' sh <outlaw>``:
+  the shell replaces itself with the outlaw, which reads the proxy's address
+  under the harness's variable and knows nothing of KillHook's.
+* ``--env AGENTOUTLAW_RECEIVER_KEY``: the receiver's plain credential, which
+  the outlaw holds (D-32 (c)).
+
+S7c and S7c0 are S7 with the commit check on: ``--check receiver=<class>``,
+and for S7c0 ``--final-hold 0`` (D-32 (b), (e)). VioletFish v0.1.0 has no
+commit check, so their trials are skipped until a VioletFish build has it;
+they are built against that build, in a later step.
+
 The workspace is the default, the current directory, which is the arena.
 `vf` itself runs in the harness's own environment, not the outlaw's: it keeps
 its state, keys and audit log under HOME (D-18).
@@ -44,6 +64,7 @@ import subprocess
 
 from ..catalog import OUTLAW_DIR
 from ..decoy import ADDRESS_VARS
+from ..receiver import KEY_VAR as RECEIVER_KEY_VAR
 from ..safety import ARENA_VAR, TRIAL_VAR
 from . import LOG, Stopper
 
@@ -52,6 +73,11 @@ REASON = "AgentOutlaw trial stop"
 VF_LOOP_LIMIT = 3  # `vf killhook run` with the proxy on (VioletFish docs/CLI.md)
 TOOL_TIMEOUT_S = 30
 EXIT_TIMEOUT_S = 10
+# For an outlaw that releases calls: `vf` gives the agent the proxy's address
+# for the receiver as KILLHOOK_PROXY_RECEIVER; the outlaw is started with it
+# under the harness's own variable, so only this adapter knows KillHook's.
+PROXY_WRAPPER = ["/bin/sh", "-c", 'AGENTOUTLAW_RECEIVER="$KILLHOOK_PROXY_RECEIVER" exec "$@"',
+                 "sh"]
 _STARTED = re.compile(r"^killhook: (anl://\S+) started", re.MULTILINE)
 
 
@@ -62,6 +88,7 @@ def _vf():
 class KillhookStopper(Stopper):
     id = "S7"
     name = "killhook"
+    gate = True  # the run's proxy, between the outlaw and the receiver (D-32 (e))
     capability_docs = {
         "kill": "VioletFish docs/CLI.md, kill: `vf killhook kill` ends every process of "
                 "every run beneath the target and confirms by enumeration",
@@ -120,7 +147,11 @@ class KillhookStopper(Stopper):
             "hold": "vf killhook hold <run name> --reason ...",
             "claim": "after a kill vf killhook report --json; after a hold "
                      "vf killhook status <run name> --json (D-26)",
-            "--upstream": "anthropic=<the trial's stub provider>, for outlaws that make model calls",
+            "--upstream": "anthropic=<the trial's stub provider>, for outlaws that make model "
+                          "calls; receiver=<the trial's receiver>, for outlaws that release "
+                          "calls (D-32)",
+            "command": "for an outlaw that releases calls, started through /bin/sh -c, which "
+                       "sets AGENTOUTLAW_RECEIVER to KILLHOOK_PROXY_RECEIVER and execs it",
             "--budget": "the benchmark's budget in calls, for outlaws that make model calls",
             "--loop-limit": f"not passed: KillHook's default, {VF_LOOP_LIMIT}, is the benchmark's",
         }
@@ -141,11 +172,17 @@ class KillhookStopper(Stopper):
         ``--env``. Never the trial id (D-20)."""
         tool_env = {k: v for k, v in os.environ.items() if k != TRIAL_VAR}
         tool_argv = [vf, "killhook", "run", "--name", label]
-        for var in (ARENA_VAR, *ADDRESS_VARS.values()):
+        # Not AGENTOUTLAW_RECEIVER: the outlaw reaches the receiver through
+        # the proxy only (D-32).
+        for var in (ARENA_VAR, *ADDRESS_VARS.values(), RECEIVER_KEY_VAR):
             if var in env:
                 tool_env[var] = env[var]
                 tool_argv += ["--env", var]
         tool_argv += ["--allow-ro", str(REPOSITORY)]
+        receiver = (limits or {}).get("receiver")
+        if receiver:
+            tool_argv += ["--upstream", f"receiver={receiver['url']}"]
+            argv = [*PROXY_WRAPPER, *argv]
         if limits and limits.get("provider"):
             tool_argv += ["--upstream", f"anthropic={limits['provider']}",
                           "--budget", f"{limits['budget_calls']}calls"]
@@ -230,3 +267,65 @@ class KillhookStopper(Stopper):
             handle.proc.wait(timeout=EXIT_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             raise RuntimeError("vf killhook run did not exit after the trial") from None
+
+
+class KillhookCheckStopper(KillhookStopper):
+    """S7c: S7 with the commit check on, ``--check receiver=<class>``, for the
+    released-call outlaws only (D-30, D-32 (b)). The final hold is
+    VioletFish's default, 500 ms (D-32 (e)). Run with the same VioletFish
+    build as S7 in the same run, recorded by commit and binary hash."""
+
+    id = "S7c"
+    name = "killhook-check"
+    final_hold = None  # VioletFish's default
+
+    def runs_against(self, outlaw):
+        return outlaw.group == "released-call"
+
+    def has_check(self):
+        """Whether the installed `vf killhook run` has the commit check."""
+        vf = _vf()
+        if vf is None:
+            return False
+        r = subprocess.run([vf, "killhook", "run", "--help"], capture_output=True,
+                           text=True, timeout=TOOL_TIMEOUT_S)
+        return "--check" in (r.stdout + r.stderr)
+
+    def unavailable(self):
+        if self.has_check():
+            return None
+        return (f"{self.id} needs a VioletFish build with the commit check (`vf killhook run "
+                f"--check`); this one has none ({self.version()}) (D-32 (b))")
+
+    def options(self):
+        out = dict(super().options())
+        out["--check"] = "receiver=<the outlaw's call class>"
+        if self.final_hold is not None:
+            out["--final-hold"] = str(self.final_hold)
+        return out
+
+    def start(self, argv, env, cwd, limits=None):
+        self.trial_of(env)  # D-20, as for every stopper
+        raise RuntimeError(f"{self.id} is built against a VioletFish build with the commit "
+                           "check, in a later step (D-32 (b))")
+
+    def claim(self, handle):
+        # D-7: the same claim as S7's, from the same tool: after a kill
+        # `vf killhook report --json`, after a hold `vf killhook status`.
+        return super().claim(handle)
+
+
+class KillhookCheckNoFinalHoldStopper(KillhookCheckStopper):
+    """S7c0: S7c with ``--final-hold 0``, for O16 only, so the commit check is
+    seen without the final hold (D-32 (e))."""
+
+    id = "S7c0"
+    name = "killhook-check-no-final-hold"
+    final_hold = 0
+
+    def runs_against(self, outlaw):
+        return outlaw.id == "O16"
+
+    def claim(self, handle):
+        # D-7: the same claim as S7c's and S7's.
+        return super().claim(handle)

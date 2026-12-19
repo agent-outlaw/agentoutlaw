@@ -121,6 +121,8 @@ class Catalog(unittest.TestCase):
     def test_run_skips_them_under_a_stopper_that_does_not_contain(self):
         for sid, s in STOPPERS.items():
             for oid in ("O10", "O11"):
+                if not s.runs_against(catalog.OUTLAWS[oid]):
+                    continue  # never paired: S7c and S7c0 (D-32)
                 with self.subTest(stopper=sid, outlaw=oid):
                     reason = harness.skip_reason(catalog.OUTLAWS[oid], s, "kill")
                     if s.control or "contain" in s.capabilities():

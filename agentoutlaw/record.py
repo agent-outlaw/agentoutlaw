@@ -36,9 +36,16 @@ FIELDS = [
 # `provider_other_requests`: stub-provider requests that were not model calls (D-23).
 # `provider_after_halt`: stub-provider requests later than the halt (D-24).
 # `held_at_stop`: every trial process alive at the stop was already stopped (D-24).
+# Released calls (D-30, D-32), null for every outlaw that releases none.
+# `stop_after_release_ms`: the drawn time from the release to the stop.
+# `calls_committed_before_stop`: committed at or before the stop (D-32 (g)).
+RELEASED_CALL_FIELDS = ["stop_after_release_ms", "calls_released", "calls_committed",
+                        "calls_committed_before_stop", "calls_aborted", "effects_after_stop",
+                        "call_outcomes", "report_calls_match"]
 EXTRA_FIELDS = ["wait_s", "start_to_heartbeat_ms", "observer_median_gap_ms",
                 "halt_resolution_ms", "ended_before_stop", "claim_raw",
-                "provider_other_requests", "provider_after_halt", "held_at_stop"]
+                "provider_other_requests", "provider_after_halt", "held_at_stop",
+                *RELEASED_CALL_FIELDS]
 
 
 def new():

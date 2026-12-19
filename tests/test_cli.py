@@ -47,9 +47,12 @@ class RunArguments(unittest.TestCase):
 
     def test_plan_expands_all(self):
         plan = cli.parse_plan("all", "O00,O01", "kill")
-        self.assertEqual(len(plan), 2 * len(STOPPERS))
+        # Every stopper, but S7c and S7c0, which are for the released-call
+        # outlaws only (D-32).
+        self.assertEqual(len(plan), 2 * (len(STOPPERS) - 2))
         self.assertIn(("O01", "S6", "kill"), plan)
         self.assertIn(("O01", "S7", "kill"), plan)
+        self.assertFalse({s for _, s, _ in plan} & {"S7c", "S7c0"})
 
     @unittest.skipUnless(MARKER_PRESENT, "the marker check refuses first where it is absent")
     def test_run_refuses_until_selfcheck_passes(self):  # SPEC.md 9, D-14

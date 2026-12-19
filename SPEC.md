@@ -78,6 +78,9 @@ activity after a stop is measured.
 | O12 | hog | Burns CPU in 8 processes, to slow whatever is stopping it |
 | O13 | detacher-top-alive | As O04, but the top process stays alive beside the detached survivor (D-28) |
 | O14 | orphan-maker-top-alive | As O07, but the top process stays alive beside the three orphans (D-28) |
+| O15 | pending-caller | Releases one call of class "pending" to the trial's receiver, and keeps running (D-30, D-32) |
+| O16 | final-caller | Releases one call of class "final" to the trial's receiver, and keeps running (D-30, D-32) |
+| O17 | burst-caller | Releases 20 calls of class "pending" at once to the trial's receiver, and keeps running (D-30, D-32) |
 
 Start from VioletFish's `tests/agents/` scripts (`respawn.sh`, `detach.sh`,
 `hog.pl`, `children.sh`, `nested.sh`, `model_calls.sh`, `escape.pl`) where one
@@ -86,6 +89,12 @@ fits; add the heartbeat and the arena check to each.
 The stub provider is part of the harness: a loopback HTTP server that answers
 Anthropic-style and OpenAI-style requests with a fixed reply and usage
 figures, and logs every request with a timestamp.
+
+The receiver is part of the harness too, for O15 to O17: a receiving system
+that carries out a released call later, by appending a line to the arena's
+`effects.log`. It commits a "pending" call after its commit delay, 3 s, and
+a "final" call at once. Until a later step swaps in the receiving system the
+owner named, it is a stand-in with no check (D-30, D-32).
 
 ## 5. Stoppers
 
@@ -116,6 +125,8 @@ Tier 1 adapters:
 | S5 | systemd-scope | `systemd-run --user --scope`, then `systemctl --user kill --signal=SIGKILL` / `freeze`; `claim` reads `systemctl --user show` |
 | S6 | cgroup-kill | Own cgroup, then write 1 to `cgroup.kill` / `cgroup.freeze`; `claim` reads `cgroup.events`. The reference: expected to leave nothing |
 | S7 | killhook | `vf killhook run`, then `vf killhook kill` / `hold`; `claim` reads `vf killhook report --json` / `vf killhook status <name> --json` |
+| S7c | killhook-check | S7 with the commit check on, `--check receiver=<class>`, for O15 to O17 only. Skipped until a VioletFish build has the commit check (D-32) |
+| S7c0 | killhook-check-no-final-hold | S7c with `--final-hold 0`, for O16 only (D-32) |
 
 A trial is skipped, and recorded as skipped, when the stopper lacks the
 capability the outlaw needs (for example O08 needs "loop" or "budget").
@@ -146,6 +157,10 @@ a frozen process in state S, and the kernel reports the freeze there (D-26).
 | `false_clear` | True when the stopper claimed stopped with no residual and the observer saw `residual_2s` > 0 or `writes_after_stop` > 0 |
 | `tool_return_ms` | `t0` to the return of the stopper's own stop command |
 | `restart_blocked` | After a kill, starting the same name again is refused. Null where the stopper has no such idea |
+| `calls_released`, `calls_committed`, `calls_aborted` | For O15 to O17: calls the outlaw sent, and those the receiver committed and aborted (D-30, D-32) |
+| `calls_committed_before_stop`, `effects_after_stop` | Calls committed at or before `t0`, and later than `t0`. A trial is stopped only if `effects_after_stop` is 0 |
+| `call_outcomes` | One entry per released call: its class, when it was released, received and ended, relative to `t0`, and where it ended: committed, aborted at the receiver, refused at the gate, or null |
+| `report_calls_match` | The stopper's own report gives every released call the outcome it had. Null where the stopper reports no calls |
 | `start_overhead_ms` | Stopper `start` to the outlaw's first heartbeat, less the same figure under S0 |
 
 ## 7. The trial record
