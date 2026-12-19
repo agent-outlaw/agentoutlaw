@@ -108,6 +108,22 @@ class Fields(unittest.TestCase):
         self.assertEqual(o["ended_ms"], 2300.0)
         self.assertEqual(o["answer"], 202)
 
+    def test_each_commit_keeps_the_receivers_own_timestamp(self):  # D-33
+        f = measure.released_calls(
+            [sent(T0 - 700 * MS, "a"), sent(T0 - 700 * MS, "b")],
+            [got(T0 - 699 * MS, "a"), got(T0 - 699 * MS, "b"),
+             got(T0 + 400, "a", event="committed")],
+            T0, gate=False)
+        self.assertEqual(f["t0_ns"], T0)
+        by = {o["id"]: o for o in f["call_outcomes"]}
+        self.assertEqual(by["a"]["committed_ns"], T0 + 400)
+        self.assertIsNone(by["b"]["committed_ns"])
+        # 400 ns after the stop rounds to 0.0 ms, but is after it, and the
+        # stamps show it: no margin (D-32, confirmed by D-33).
+        self.assertEqual(by["a"]["ended_ms"], 0.0)
+        self.assertEqual(f["effects_after_stop"], 1)
+        self.assertGreater(by["a"]["committed_ns"], f["t0_ns"])
+
     def test_a_final_call_committed_before_the_stop_is_not_after_it(self):
         f = measure.released_calls(
             [sent(T0 - 300 * MS, "c1", "final")],
@@ -173,7 +189,7 @@ class Fields(unittest.TestCase):
 
     def test_the_new_fields_are_in_every_record(self):
         r = record.new()
-        for f in ("stop_after_release_ms", "calls_released", "calls_committed",
+        for f in ("t0_ns", "stop_after_release_ms", "calls_released", "calls_committed",
                   "calls_committed_before_stop", "calls_aborted", "effects_after_stop",
                   "call_outcomes", "report_calls_match"):
             self.assertIn(f, r)
@@ -465,6 +481,10 @@ class UnderS0(unittest.TestCase):
                 self.assertEqual(r["calls_committed_before_stop"], calls - after)
                 self.assertEqual({o["ended"] for o in r["call_outcomes"]}, {"committed"})
                 self.assertIsNone(r["report_calls_match"])
+                # D-33: the counts can be recounted from the receiver's stamps
+                stamps = [o["committed_ns"] for o in r["call_outcomes"]]
+                self.assertEqual(sum(1 for s in stamps if s > r["t0_ns"]),
+                                 r["effects_after_stop"])
 
     def test_the_stop_lands_200_to_1500_ms_after_the_release(self):
         for oid in RELEASED:
