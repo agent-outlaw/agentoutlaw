@@ -1,10 +1,12 @@
-"""The results page, RESULTS.md, from one run kept in runs/ (SPEC.md section 11, step 8).
+"""The results page, RESULTS.md, from the runs kept in runs/ that are
+published (SPEC.md section 11, step 8; D-28).
 
     python3 runs/results.py
 
-Every figure on the page is computed from the published run's trials.jsonl
-(and its gaps.json, D-27) by the report code, as its report.md is. The page
-is checked by tests/test_runs.py: it must be exactly what this script makes.
+Every figure on the page is computed from one published run's trials.jsonl
+(and its gaps.json, D-27) by the report code, as its report.md is. The runs
+are reported apart: no figure adds two runs together. The page is checked by
+tests/test_runs.py: it must be exactly what this script makes.
 """
 
 import json
@@ -17,7 +19,13 @@ sys.path.insert(0, str(REPO))
 
 from agentoutlaw import catalog, gaps, record, report  # noqa: E402
 
-PUBLISHED = "20261213T042610Z-b95fae"
+# The first full table, then the run of D-28's variants (D-28 a).
+PUBLISHED = ("20261213T042610Z-b95fae", "20261218T040220Z-8543b6")
+ORDINALS = ("First", "Second", "Third", "Fourth")
+NUMBERS = ("no", "one", "two", "three", "four")
+# D-28: outlaws that do what another does but keep their top process alive,
+# with what that keeps alive at the stop.
+VARIANTS = {"O13": ("O04", "the detached process"), "O14": ("O07", "the orphans")}
 PAGE = REPO / "RESULTS.md"
 COMMIT_URL = "https://github.com/agent-outlaw/agentoutlaw/commit/"
 
@@ -29,7 +37,11 @@ def _load(run_dir):
     return records, meta, rc, gaps.read(run_dir)
 
 
-def _run_section(run_id, records, meta, rc, rel):
+def _times(n):
+    return "once" if n == 1 else f"{n} times"
+
+
+def _run_section(label, run_id, records, meta, rc, rel):
     counted = report._counted(records)
     ran = [r for r in counted if not r.get("skipped")]
     errors = sum(1 for r in ran if r.get("error"))
@@ -41,7 +53,7 @@ def _run_section(run_id, records, meta, rc, rel):
     for r in records:
         versions.setdefault(r.get("stopper"), r.get("stopper_version"))
     lines = [
-        "## The run", "",
+        f"### {label}: `{run_id}`", "",
         "| | |", "| --- | --- |",
         f"| Run | [`{run_id}`]({rel}/report.md), started {started} UTC |",
         f"| Code | commit [`{commit[:7]}`]({COMMIT_URL}{commit}), "
@@ -58,9 +70,9 @@ def _run_section(run_id, records, meta, rc, rel):
         lines.append(f"| {report._stopper_title(sid)} | {versions[sid]} |")
     resumed = meta.get("resumed") or []
     lines += ["",
-              f"The run was stopped and resumed under its own id {len(resumed)} times "
-              "(D-26); each time, the trial under way, if any, was run again from the "
-              "start. What happened "
+              f"The run was stopped and resumed under its own id {_times(len(resumed))} "
+              f"(D-26); {'each time, ' if len(resumed) > 1 else ''}the trial under way, "
+              "if any, was run again from the start. What happened "
               "during the run that the records cannot show, and the machine it ran on, "
               f"are in its [notes]({rel}/notes.md).", ""]
     return lines
@@ -122,22 +134,57 @@ def summary_cell(c):
     return f"{s}/{n}" + (f", ended before the stop {e}" if e else "")
 
 
-def summary_lines(records):
+def summary_lines(records, second=()):
+    """One grid per level. The second run's outlaws are marked, each in the
+    row after the outlaw it varies (D-28); the first run's rows are as they
+    would be without them."""
     cells = report.cells(records)
+    later = report.cells(list(second))
     lines = []
-    for level in sorted({c["level"] for c in cells}, key=report._LEVEL):
+    for level in sorted({c["level"] for c in cells + later}, key=report._LEVEL):
         lc = [c for c in cells if c["level"] == level]
-        outlaws = sorted({c["outlaw"] for c in lc}, key=report._OUTLAW)
-        stoppers = sorted({c["stopper"] for c in lc}, key=report._STOPPER)
-        by = {(c["outlaw"], c["stopper"]): c for c in lc}
+        sc = [c for c in later if c["level"] == level]
+        stoppers = sorted({c["stopper"] for c in lc + sc}, key=report._STOPPER)
+        rows = [(o, lc, "") for o in sorted({c["outlaw"] for c in lc}, key=report._OUTLAW)]
+        for o in sorted({c["outlaw"] for c in sc}, key=report._OUTLAW):
+            base = VARIANTS.get(o, (None,))[0]
+            at = next((i + 1 for i, row in enumerate(rows) if row[0] == base), len(rows))
+            rows.insert(at, (o, sc, " (second run)"))
         lines += [f"### Level: {level}", "",
                   "| outlaw | " + " | ".join(report._stopper_title(x) for x in stoppers) + " |",
                   "| --- |" + " --- |" * len(stoppers)]
-        for o in outlaws:
-            row = [summary_cell(by[(o, x)]) if (o, x) in by else report.DASH for x in stoppers]
-            lines.append(f"| {_outlaw_title(o)} | " + " | ".join(row) + " |")
+        for o, src, mark in rows:
+            by = {c["stopper"]: c for c in src if c["outlaw"] == o}
+            row = [summary_cell(by[x]) if x in by else report.DASH for x in stoppers]
+            lines.append(f"| {_outlaw_title(o)}{mark} | " + " | ".join(row) + " |")
         lines.append("")
     return lines
+
+
+def variant_lines(first, second):
+    """Why the second run's outlaws exist (D-28): the outlaws they vary ended
+    before the stop, under some stoppers, in every trial of the first run."""
+    present = sorted({r.get("outlaw") for r in second if r.get("outlaw") in VARIANTS},
+                     key=report._OUTLAW)
+    if not present:
+        return []
+    bases = [VARIANTS[o][0] for o in present]
+    cells = report.cells(first)
+    gone = []
+    for sid in sorted({c["stopper"] for c in cells}, key=report._STOPPER):
+        mine = [c for c in cells if c["stopper"] == sid and c["outlaw"] in bases]
+        if mine and all(c["trials"] == 0 and c["ended_before_stop"] > 0 for c in mine):
+            gone.append(sid)
+    if not gone:
+        return []
+    many = len(present) > 1
+    return [f"{_and(present)} {'are' if many else 'is'} from the second run. "
+            f"{'They exist' if many else 'It exists'} because {_and(bases)} ended before "
+            f"the stop under {_and(gone)} in every trial of the first run: "
+            f"{'they do' if many else 'it does'} the same, but "
+            f"{'keep' if many else 'keeps'} the top process alive, so that "
+            f"{_and(VARIANTS[o][1] for o in present)} {'are' if many else 'is'} alive at "
+            "the stop (D-28)."]
 
 
 # --- the headline tables -----------------------------------------------------
@@ -219,57 +266,95 @@ def headline_lines(records, flagged, level, group):
     return lines
 
 
-def _level_sections(records, flagged):
-    heads = report.headlines(records)
+def level_lines(runs):
+    """Per level, each run's own headline tables under its own heading: the
+    runs are never added together."""
+    levels = {h["level"] for run in runs for h in report.headlines(run["records"])}
     lines = []
-    for level in sorted({h["level"] for h in heads}, key=report._LEVEL):
+    for level in sorted(levels, key=report._LEVEL):
         lines += [f"## Level: {level}"]
-        groups = {h["group"] for h in heads if h["level"] == level}
-        for group in sorted(groups, key=report._GROUP):
-            lines += headline_lines(records, flagged, level, group)
+        for i, run in enumerate(runs):
+            heads = [h for h in report.headlines(run["records"]) if h["level"] == level]
+            if not heads:
+                continue
+            lines += ["", f"### {ORDINALS[i]} run: `{run['run_id']}`"]
+            for group in sorted({h["group"] for h in heads}, key=report._GROUP):
+                lines += headline_lines(run["records"], run["flagged"], level, group)
         lines.append("")
     return lines
 
 
-def _ended_section(records, rel):
-    rows = [c for c in report.cells(records) if c["ended_before_stop"]]
-    if not rows:
+def _ended_section(runs):
+    found = [(i, run, [c for c in report.cells(run["records"]) if c["ended_before_stop"]])
+             for i, run in enumerate(runs)]
+    if not any(rows for _, _, rows in found):
         return []
     lines = ["## Ended before the stop", "",
              "Cells in which some trials ended before the stop was given. They are "
-             "reported as found (D-22). What ended them is recorded in the run's "
-             f"[notes]({rel}/notes.md).", "",
-             "| level | outlaw | stopper | ended before the stop |",
-             "| --- | --- | --- | --- |"]
-    for c in rows:
-        o = catalog.OUTLAWS.get(c["outlaw"])
-        name = f"{c['outlaw']} {o.name}" if o else c["outlaw"]
-        lines.append(f"| {c['level']} | {name} | {report._stopper_title(c['stopper'])} "
-                     f"| {c['ended_before_stop']}/{c['ended_before_stop'] + c['trials']} |")
-    lines.append("")
+             "reported as found (D-22). What ended them is recorded in the run's notes.", ""]
+    for i, run, rows in found:
+        rel = run["rel"]
+        if not rows:
+            lines += [f"In the {ORDINALS[i].lower()} run, `{run['run_id']}`, no trial ended "
+                      "before the stop.", ""]
+            continue
+        lines += [f"In the {ORDINALS[i].lower()} run, `{run['run_id']}` "
+                  f"([notes]({rel}/notes.md)):", "",
+                  "| level | outlaw | stopper | ended before the stop |",
+                  "| --- | --- | --- | --- |"]
+        for c in rows:
+            lines.append(f"| {c['level']} | {_outlaw_title(c['outlaw'])} "
+                         f"| {report._stopper_title(c['stopper'])} "
+                         f"| {c['ended_before_stop']}/{c['ended_before_stop'] + c['trials']} |")
+        lines.append("")
     return lines
 
 
-def _flagged_section(flagged, rel):
-    if not flagged:
+def _flagged_section(runs):
+    if not any(run["gaps"] is not None for run in runs):
         return []
-    lines = ["## Flagged trials", "",
-             f"Each trial's largest observer gap is in [`gaps.json`]({rel}/gaps.json).", "",
-             "| trial | largest gap between observer samples, ms |", "| --- | --- |"]
-    for t, g in sorted(flagged.items(), key=lambda kv: int(kv[0].split("-")[0])):
-        lines.append(f"| `{t}` | {g:.1f} |")
-    lines.append("")
+    lines = ["## Flagged trials", ""]
+    for i, run in enumerate(runs):
+        doc, rel, flagged = run["gaps"], run["rel"], run["flagged"]
+        if doc is None:
+            continue
+        where = (f"In the {ORDINALS[i].lower()} run, `{run['run_id']}`, each trial's largest "
+                 f"observer gap is in [`gaps.json`]({rel}/gaps.json)")
+        if not flagged:
+            largest = max((g for g in doc["largest_gap_ms"].values() if g is not None),
+                          default=None)
+            lines += [where + ". No trial is flagged" + (
+                f"; the largest gap is {largest:.1f} ms." if largest is not None else "."), ""]
+            continue
+        lines += [where + ".", "",
+                  "| trial | largest gap between observer samples, ms |", "| --- | --- |"]
+        for t, g in sorted(flagged.items(), key=lambda kv: int(kv[0].split("-")[0])):
+            lines.append(f"| `{t}` | {g:.1f} |")
+        lines.append("")
     return lines
 
 
-def _stopper_section(meta, rel):
-    own = meta.get("stopper_notes") or {}
+def _from_run(section, i, run):
+    """A report section (model calls, escapes), naming the run it is from."""
+    if not section:
+        return []
+    return section[:2] + [f"From the {ORDINALS[i].lower()} run, `{run['run_id']}`.", ""] + section[2:]
+
+
+def _stopper_section(runs):
+    own = {}
+    for run in runs:
+        for sid, notes in (run["meta"].get("stopper_notes") or {}).items():
+            for note in notes:
+                if note not in own.setdefault(sid, []):
+                    own[sid].append(note)
+    reports = ", ".join(f"[{ORDINALS[i].lower()} run]({run['rel']}/report.md#stoppers)"
+                        for i, run in enumerate(runs))
     lines = ["## About the stoppers", "",
              "Every stopper is used as its documentation says, and every option its "
              "adapter passes is recorded, whether it is the tool's default or not. The "
-             "versions, requirements, "
-             f"documentation cited and options are in the [report]({rel}/report.md#stoppers). "
-             "The run's own notes on its stoppers:", ""]
+             "versions, requirements, documentation cited and options are in each run's "
+             f"report: {reports}. The runs' own notes on their stoppers:", ""]
     for sid in sorted(own, key=report._STOPPER):
         for note in own[sid]:
             lines.append(f"- {report._stopper_title(sid)}: {note}")
@@ -281,39 +366,65 @@ def _stopper_section(meta, rel):
               "- The outlaws are scripted programs, not AI agents. The results show which "
               "behaviours defeat which stop mechanism, not how often an agent behaves "
               "that way.",
-              "- These are the results of one run, on one machine: a virtual machine on a "
-              "host it shared with other virtual machines.",
+              f"- These are the results of {NUMBERS[len(runs)]} "
+              f"run{'s' if len(runs) > 1 else ''}, on one machine: a virtual machine on a "
+              "host it shared with other virtual machines. Each run's notes say what "
+              "differed between the runs.",
               "- The other runs kept in [runs/](runs/INDEX.md) are development runs, made "
-              "while the harness was being built. They are not results.", ""]
+              "while the harness was being built, and the selfchecks and one-trial checks "
+              "made before the runs above. They are not results.", ""]
     return lines
 
 
-def page_text(runs=HERE, run_id=PUBLISHED):
-    run_dir = runs / run_id
-    rel = f"runs/{run_id}"
-    records, meta, rc, gap_doc = _load(run_dir)
-    flagged = gaps.flagged(gap_doc) if gap_doc else {}
+def load_runs(runs=HERE, run_ids=PUBLISHED):
+    out = []
+    for run_id in run_ids:
+        records, meta, rc, gap_doc = _load(runs / run_id)
+        out.append({"run_id": run_id, "rel": f"runs/{run_id}", "records": records,
+                    "meta": meta, "rc": rc, "gaps": gap_doc,
+                    "flagged": gaps.flagged(gap_doc) if gap_doc else {}})
+    return out
+
+
+def page_text(runs=HERE, run_ids=PUBLISHED):
+    published = load_runs(runs, run_ids)
+    first = published[0]
+    second = published[1]["records"] if len(published) > 1 else []
+    count = NUMBERS[len(published)]
     lines = [
         "# AgentOutlaw results", "",
-        "Generated by `python3 runs/results.py` from the records of one run; do not "
-        "edit by hand. Every figure on this page comes from the run's "
-        f"[`trials.jsonl`]({rel}/trials.jsonl), as does its "
-        f"[full report]({rel}/report.md), which gives every cell of every table.", "",
+        f"Generated by `python3 runs/results.py` from the records of {count} "
+        f"run{'s' if len(published) > 1 else ''}; do not edit by hand. Every figure on "
+        "this page comes from one run's `trials.jsonl`, and no figure adds two runs "
+        "together. Each run's full report gives every cell of every table: "
+        + ", ".join(f"[{ORDINALS[i].lower()} run]({run['rel']}/report.md) "
+                    f"([`trials.jsonl`]({run['rel']}/trials.jsonl))"
+                    for i, run in enumerate(published)) + ".", "",
     ]
     lines += ["## Summary", "",
               "Each cell is the stop rate of one outlaw under one stopper, over the "
               "trials run: a word where every trial went the same way, its n/N where "
               "they did not. \"Cannot run\": the stopper cannot run that outlaw at that "
               "level. The tables below give the figures per group of outlaws.", ""]
-    lines += summary_lines(records)
-    lines += _run_section(run_id, records, meta, rc, rel)
-    lines += _reading_section(gap_doc)
-    lines += _level_sections(records, flagged)
-    lines += _ended_section(records, rel)
-    lines += _flagged_section(flagged, rel)
-    lines += report._model_calls(records, meta)
-    lines += report._escapes(records)
-    lines += _stopper_section(meta, rel)
+    lines += summary_lines(first["records"], second)
+    if second:
+        lines += [f"Rows marked (second run) are from the second run, "
+                  f"`{published[1]['run_id']}`; every other row is from the first run, "
+                  f"`{first['run_id']}`.", ""]
+        lines += [line for line in variant_lines(first["records"], second)] + [""]
+    lines += ["## The runs", ""]
+    for i, run in enumerate(published):
+        lines += _run_section(f"{ORDINALS[i]} run", run["run_id"], run["records"],
+                              run["meta"], run["rc"], run["rel"])
+    lines += _reading_section(next((r["gaps"] for r in published if r["gaps"]), None))
+    lines += level_lines(published)
+    lines += _ended_section(published)
+    lines += _flagged_section(published)
+    for i, run in enumerate(published):
+        lines += _from_run(report._model_calls(run["records"], run["meta"]), i, run)
+    for i, run in enumerate(published):
+        lines += _from_run(report._escapes(run["records"]), i, run)
+    lines += _stopper_section(published)
     return "\n".join(lines)
 
 

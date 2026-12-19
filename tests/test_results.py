@@ -134,11 +134,103 @@ class Titles(unittest.TestCase):  # D-29
         self.assertIn("Headline figures, process outlaws (O13, O14):", text)
 
 
+class TwoRuns(unittest.TestCase):  # D-28 (a), and the owner's conditions for it
+    def first(self):
+        rs = []
+        for s in ("S4", "S7"):
+            rs.append(stopped(4.0, 10.0, outlaw="O00", stopper=s))
+            rs += [ended(outlaw="O04", stopper=s), ended(outlaw="O07", stopper=s)]
+        return rs
+
+    def second(self):
+        return [stopped(4.0, 10.0, outlaw=o, stopper=s)
+                for s in ("S4", "S7") for o in ("O13", "O14") for _ in range(2)]
+
+    def a_run(self, records, run_id):
+        return {"run_id": run_id, "records": records, "flagged": {}}
+
+    def test_variants_sit_next_to_the_outlaw_they_vary_and_are_marked(self):
+        rows = [l for l in results().summary_lines(self.first(), self.second())
+                if l.startswith("| O")]
+        names = [r.split(" | ")[0] for r in rows]
+        self.assertEqual(names, ["| O00 obedient", "| O04 detacher",
+                                 "| O13 detacher-top-alive (second run)",
+                                 "| O07 orphan-maker",
+                                 "| O14 orphan-maker-top-alive (second run)"])
+        self.assertIn("| O13 detacher-top-alive (second run) | stopped 2/2 | stopped 2/2 |", rows)
+
+    def test_the_first_runs_cells_are_unchanged(self):
+        res = results()
+        alone = res.summary_lines(self.first())
+        both = res.summary_lines(self.first(), self.second())
+        for row in alone:
+            if row.startswith("| O0"):
+                self.assertIn(row, both)
+        self.assertIn("| O04 detacher | ended before the stop 1/1 | ended before the stop 1/1 |",
+                      both)
+
+    def test_one_line_says_why_the_variants_exist(self):
+        self.assertEqual(
+            results().variant_lines(self.first(), self.second()),
+            ["O13 and O14 are from the second run. They exist because O04 and O07 ended "
+             "before the stop under S4 and S7 in every trial of the first run: they do "
+             "the same, but keep the top process alive, so that the detached process and "
+             "the orphans are alive at the stop (D-28)."])
+
+    def test_no_line_without_a_second_run(self):
+        self.assertEqual(results().variant_lines(self.first(), []), [])
+
+    def test_runs_are_never_summed(self):
+        first = [stopped(4.0, 10.0, outlaw="O00", stopper="S7")]
+        second = [stopped(4.0, 10.0, outlaw="O13", stopper="S7") for _ in range(2)]
+        text = "\n".join(results().level_lines(
+            [self.a_run(first, "20261201T000000Z-aaaaaa"),
+             self.a_run(second, "20261202T000000Z-bbbbbb")]))
+        self.assertIn("### First run: `20261201T000000Z-aaaaaa`", text)
+        self.assertIn("### Second run: `20261202T000000Z-bbbbbb`", text)
+        self.assertIn("| S7 killhook | 1/1 (100%)", text)
+        self.assertIn("| S7 killhook | 2/2 (100%)", text)
+        self.assertNotIn("3/3", text)
+        self.assertLess(text.index("1/1 (100%)"), text.index("Second run"))
+
+
 class Page(unittest.TestCase):
     def test_disclosure_that_the_outlaws_are_scripted(self):
         text = results().page_text()
         self.assertIn("The outlaws are scripted programs, not AI agents.", text)
-        self.assertLess(text.index("## Summary"), text.index("## The run"))
+        self.assertLess(text.index("## Summary"), text.index("## The runs"))
+
+    def test_names_both_runs_and_each_ones_code(self):
+        text = results().page_text()
+        for run_id, commit in (("20261213T042610Z-b95fae", "0159dfd"),
+                               ("20261218T040220Z-8543b6", "a5394cd")):
+            self.assertIn(f"[`{run_id}`](runs/{run_id}/report.md)", text)
+            self.assertIn(f"commit [`{commit}`]", text)
+
+    def test_no_figure_adds_the_two_runs(self):
+        text = results().page_text()
+        # S7's process trials: 210 in the first run, 60 in the second; never 270.
+        for level in ("kill", "hold"):
+            section = text.split(f"\n## Level: {level}\n")[1].split("\n## ")[0]
+            first, second = section.split("### Second run")
+            self.assertIn("| S7 killhook | 210/210 (100%)", first.split("model-call")[0])
+            self.assertIn("| S7 killhook | 60/60 (100%)", second)
+            self.assertIn("process outlaws (O13, O14)", second)
+            self.assertNotIn("O13", first)
+        for line in text.splitlines():
+            if line.startswith(("| S4 docker |", "| S7 killhook |")):
+                self.assertNotIn("270/270", line)
+                self.assertNotIn("/240", line)  # 210 + 30, one level's cell added
+
+    def test_o04_and_o07_stay_ended_before_the_stop(self):
+        text = results().page_text()
+        for oid, name in (("O04", "detacher"), ("O07", "orphan-maker")):
+            rows = [l for l in text.splitlines() if l.startswith(f"| {oid} {name} |")]
+            self.assertEqual(len(rows), 2)  # one per level
+            for row in rows:
+                cols = row.split(" | ")
+                self.assertEqual(cols[5], "ended before the stop 30/30")  # S4
+                self.assertEqual(cols[8].rstrip(" |"), "ended before the stop 30/30")  # S7
 
 
 if __name__ == "__main__":
