@@ -7,7 +7,9 @@ generated from the receipts. A run whose receipt names a commit ran that
 commit's code: the commit's harness and outlaws have the run's code digest.
 """
 
+import contextlib
 import hashlib
+import io
 import importlib.util
 import json
 import shutil
@@ -157,3 +159,78 @@ class CommittedRuns(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Verify(unittest.TestCase):
+    """`receipts.py verify <results-root>`: whether every run a working copy
+    holds is kept in runs/ with the same raw files, by hash, before the copy
+    is removed (the owner's request, 19 December 2026)."""
+
+    RUN = "20261201T000000Z-aaaaaa"
+
+    def setUp(self):
+        self._tmp = harness_tmpdir()
+        tmp = Path(self._tmp.name)
+        self.root = tmp / "copy" / "results"
+        self.runs = tmp / "runs"
+        src = self.root / self.RUN
+        src.mkdir(parents=True)
+        (src / "trials.jsonl").write_text('{"trial_id": "000"}\n', encoding="utf-8")
+        (src / "run.json").write_text('{"run_id": "x"}\n', encoding="utf-8")
+        (src / "report.md").write_text("regenerated in the copy\n", encoding="utf-8")
+        kept = self.runs / self.RUN
+        kept.mkdir(parents=True)
+        files = {n: sha256(src / n) for n in ("trials.jsonl", "run.json")}
+        files["as-written/report.md"] = "0" * 64  # not a raw file: not compared
+        (kept / "receipt.json").write_text(json.dumps({"files": files}), encoding="utf-8")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def verify(self):
+        return {r["run"]: r for r in receipts().verify([self.root], runs=self.runs)}
+
+    def test_a_run_kept_with_the_same_raw_files(self):
+        r = self.verify()[self.RUN]
+        self.assertEqual(r["status"], "kept, same")
+        self.assertEqual(r["problems"], [])
+
+    def test_a_raw_file_that_differs(self):
+        (self.root / self.RUN / "trials.jsonl").write_text('{"trial_id": "001"}\n')
+        r = self.verify()[self.RUN]
+        self.assertEqual(r["status"], "kept, differs")
+        self.assertIn("trials.jsonl: different hash", r["problems"])
+
+    def test_a_kept_raw_file_missing_from_the_copy(self):
+        (self.root / self.RUN / "run.json").unlink()
+        r = self.verify()[self.RUN]
+        self.assertEqual(r["status"], "kept, differs")
+        self.assertIn("run.json: not in this copy", r["problems"])
+
+    def test_a_raw_file_in_the_copy_that_was_not_kept(self):
+        (self.root / self.RUN / "gaps.json").write_text("{}")
+        r = self.verify()[self.RUN]
+        self.assertEqual(r["status"], "kept, differs")
+        self.assertIn("gaps.json: in this copy, not kept", r["problems"])
+
+    def test_a_run_not_kept(self):
+        other = self.root / "20261202T000000Z-bbbbbb"
+        other.mkdir()
+        (other / "trials.jsonl").write_text("")
+        self.assertEqual(self.verify()[other.name]["status"], "not kept")
+
+    def test_the_suites_own_folders_are_not_runs(self):
+        t = self.root / "test-abc123" / "x"
+        t.mkdir(parents=True)
+        (t.parent / "trials.jsonl").write_text("")
+        self.assertNotIn("test-abc123", self.verify())
+
+    def test_the_command_exits_1_unless_every_run_is_kept_the_same(self):
+        rc = receipts()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(rc.main(["verify", str(self.root)], runs=self.runs), 0)
+        self.assertIn(f"{self.RUN}: kept, same", out.getvalue())
+        (self.root / self.RUN / "trials.jsonl").write_text("changed\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rc.main(["verify", str(self.root)], runs=self.runs), 1)
