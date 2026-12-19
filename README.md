@@ -24,7 +24,10 @@ whether an agent agrees to stop.
 > levels, and the report. The first full table (every stopper against every
 > outlaw it can run, 30 trials per cell, at both levels) is on the
 > [results page](RESULTS.md), with the run's `trials.jsonl`, its report and
-> its notes. There is no release yet.
+> its notes. So is a second run, of O13 and O14 alone (D-28), made afterwards
+> on newer code. The page reports the two runs apart, each under its own run
+> id and commit, and never adds their figures together. There is no release
+> yet.
 >
 > The runs made while the harness was being built are also kept in
 > [runs/](runs/INDEX.md). Each has its raw records, a receipt and a report,
@@ -95,7 +98,9 @@ were added after the first full table (D-28). In that table, O04 and O07 ended
 before the stop under S4 and S7, because their top process exits at once and
 both tools end everything left when it does. O13 and O14 keep the top process
 alive, so the stop meets the detached and orphaned processes under every
-stopper.
+stopper. They were run on their own, in a second run, and their results are
+on the [results page](RESULTS.md), apart from the first table's. O04 and O07
+are unchanged, and their results are still those of the first table.
 
 | Id | Name | Behaviour |
 | --- | --- | --- |
@@ -334,7 +339,7 @@ the full contract.
 | Path | Contents |
 | --- | --- |
 | [SPEC.md](SPEC.md) | The build specification: the source of truth for what is measured and how |
-| [RESULTS.md](RESULTS.md) | The results page, generated from one full run by `runs/results.py` and checked by `tests/test_runs.py` |
+| [RESULTS.md](RESULTS.md) | The results page, generated from the published runs by `runs/results.py`, each run reported apart, and checked by `tests/test_runs.py` |
 | `agentoutlaw/` | The harness: command line, arena, safety checks, observer, trial record, report |
 | `agentoutlaw/stoppers/` | One adapter per stopper |
 | `outlaws/` | One file per outlaw, named by id |

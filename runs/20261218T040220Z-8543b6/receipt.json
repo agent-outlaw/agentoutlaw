@@ -1,0 +1,22 @@
+{
+  "run_id": "20261218T040220Z-8543b6",
+  "copied_from": [
+    "~/agentoutlaw-d28run/results/20261218T040220Z-8543b6"
+  ],
+  "role": "table, cleared by selfcheck 20261218T033143Z-295203",
+  "code": {
+    "digest": "05700187b96b42fa7d656a20cb586dba5981a95512da22d3557e1e80357d1f3f",
+    "commit": "a5394cd4efde63af05bdf22b823254aa15685a11",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "c4d8519a9d60fc4a1e05c3f2478823319da5da25412293a2d4c7ff14a844764e",
+    "run.json": "120633bfefaf1ecd5d659cea1c7c1a317a35d85990ac2d7b9fbbd73ce3d476a0",
+    "notes.md": "357afcf04d7ab991db0d209a77b1392c54e7953c95bc29600f136ad209711b45",
+    "gaps.json": "b9fb6ab88d3f260ea3c69beecff19b4abe5c44c2df593c65cfee9dca8107d335",
+    "as-written/report.md": "78c1b41881b5c3e4e6c510b4d341c7fb4409aa850f2d9c744dc095b3473c6e2d",
+    "as-written/report.csv": "30b8515cfe02217c958a242738796f0c8f6c834c35351cada83137519b21dbd7",
+    "as-written/headline.csv": "4ba3dc53bad9865aa321ce0f7d3007c05c8eaa25d71d41075fd22b9a6626018f",
+    "as-written/headline-without-flagged.csv": "4ba3dc53bad9865aa321ce0f7d3007c05c8eaa25d71d41075fd22b9a6626018f"
+  }
+}
