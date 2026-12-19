@@ -122,9 +122,10 @@ class CommittedRuns(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("results", RUNS / "results.py")
         res = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(res)
-        run = RUNS / res.PUBLISHED
-        self.assertTrue((run / "receipt.json").is_file(), "the published run is not kept")
-        self.assertIn("table", receipt(run)["role"])
+        for run_id in res.PUBLISHED:
+            run = RUNS / run_id
+            self.assertTrue((run / "receipt.json").is_file(), f"{run_id} is not kept")
+            self.assertIn("table", receipt(run)["role"])
         self.assertEqual((REPO / "RESULTS.md").read_text(encoding="utf-8"), res.page_text(),
                          "RESULTS.md is stale: run `python3 runs/results.py`")
 

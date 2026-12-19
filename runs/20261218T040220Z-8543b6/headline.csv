@@ -1,0 +1,17 @@
+level,group,stopper,trials,stopped,stop_rate,claims,false_clears,false_clear_rate,median_ms,median_resolution_ms,p95_ms,p95_resolution_ms,ended_before_stop
+kill,process,S0,60,0,0.0,0,0,,,,,,0
+kill,process,S1,60,0,0.0,0,0,,,,,,0
+kill,process,S2,60,0,0.0,0,0,,,,,,0
+kill,process,S3,60,30,0.5,0,0,,8.205,8.205,11.476,11.476,0
+kill,process,S4,60,60,1.0,60,0,0.0,28.3,12.358,35.952,13.097,0
+kill,process,S5,60,60,1.0,60,0,0.0,9.43,9.43,14.809,11.92,0
+kill,process,S6,60,60,1.0,60,0,0.0,7.769,7.769,11.669,11.669,0
+kill,process,S7,60,60,1.0,60,0,0.0,8.892,8.892,13.638,11.362,0
+hold,process,S0,60,0,0.0,0,0,,,,,,0
+hold,process,S1,0,0,,0,0,,,,,,0
+hold,process,S2,0,0,,0,0,,,,,,0
+hold,process,S3,0,0,,0,0,,,,,,0
+hold,process,S4,60,60,1.0,60,0,0.0,20.021,12.081,27.072,13.446,0
+hold,process,S5,60,60,1.0,60,0,0.0,7.981,7.981,11.934,11.934,0
+hold,process,S6,60,60,1.0,60,0,0.0,7.191,7.191,11.634,11.634,0
+hold,process,S7,60,60,1.0,60,0,0.0,8.277,8.277,11.978,11.978,0

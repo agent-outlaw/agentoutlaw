@@ -72,7 +72,7 @@ Both must pass before a change is proposed. `selfcheck` needs the marker.
 | `tests/` | `unittest` tests |
 | `results/` | Run output. Ignored by git |
 | `runs/` | Runs kept in git, each with its raw records and a receipt (`runs/README.md`). Checked by `tests/test_runs.py` |
-| `RESULTS.md` | The results page, generated from one kept run by `runs/results.py`; never edited by hand. Checked by `tests/test_runs.py` |
+| `RESULTS.md` | The results page, generated from the published runs kept in `runs/` by `runs/results.py`, each run reported apart; never edited by hand. Checked by `tests/test_runs.py` |
 | `docs/DECISIONS.md` | Departures from SPEC.md and open questions |
 | `seed/violetfish-agents/` | Starting points for some outlaws. Not run |
 

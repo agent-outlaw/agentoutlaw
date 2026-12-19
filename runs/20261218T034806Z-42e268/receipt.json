@@ -1,0 +1,17 @@
+{
+  "run_id": "20261218T034806Z-42e268",
+  "copied_from": [
+    "~/agentoutlaw-d28run/results/20261218T034806Z-42e268"
+  ],
+  "role": "table, cleared by selfcheck 20261218T033143Z-295203",
+  "code": {
+    "digest": "05700187b96b42fa7d656a20cb586dba5981a95512da22d3557e1e80357d1f3f",
+    "commit": "a5394cd4efde63af05bdf22b823254aa15685a11",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "64302027c2bb5491ecf95b435c048130fd9391926608be2099231552d66483a3",
+    "run.json": "c6e913044e29f13aa04f629ab803ba26643f71a3d1c22539ce265cbe3f680d65",
+    "gaps.json": "6d0174968a1decbcb12b5bd7b4172ba6a31de01f5f433aaf757f5eea65e27411"
+  }
+}

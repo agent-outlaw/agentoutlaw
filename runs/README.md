@@ -15,8 +15,18 @@ run that the records cannot show: two pauses of the VM, a crash of its host,
 the stops and resumes, and the two trials flagged by the gap rule (D-27). Its
 results are on the [results page](../RESULTS.md).
 
+**The run of D-28** is
+[`20261218T040220Z-8543b6`](20261218T040220Z-8543b6/report.md): O13 and O14
+alone, against every stopper, at both levels, 30 trials per cell, with 780
+trials run. It ran the code of commit `a5394cd`, from a copy of `main` at
+`6dd2f0f`, after the selfcheck `20261218T033143Z-295203` and a one-trial check
+of every cell, `20261218T034806Z-42e268`. Its `notes.md` records one clean
+stop and resume, and compares its versions with the first table's. Its
+results are on the results page too, reported apart from the first table's.
+
 **The other runs are development runs.** They were made while the harness was
-being built, mostly with code older than the code on `main` today. Their
+being built, mostly with code older than the code on `main` today, or are the
+selfchecks and checks made before the two runs above. Their
 numbers show how the harness behaved at that point in its development. They
 are not the benchmark's results.
 
