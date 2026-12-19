@@ -300,9 +300,11 @@ are kept, the trial that was under way is run again, and the report says so.
 systemd-run --user --scope -p Delegate=yes -- python3 -m unittest discover -s tests -v
 ```
 
-Tests of pure logic run anywhere. Tests that start an outlaw are skipped where
-the marker file is absent, and the slowest ones (each step's full run) only
-run when `AGENTOUTLAW_FULL_RUN=1` is set.
+The tests refuse to run inside a working copy that a table, check or
+development run was made in, so they never overwrite that run's selfcheck
+record. Tests of pure logic run anywhere. Tests that start an outlaw are
+skipped where the marker file is absent, and the slowest ones (each step's
+full run) only run when `AGENTOUTLAW_FULL_RUN=1` is set.
 
 ## Adding a stopper
 
