@@ -80,3 +80,14 @@ So S4 and S7 were never given the stop against a detached or orphaned process in
 **S7 and the KillHook draft.** S7 is VioletFish v0.1.0 as released. The KillHook draft `draft-krishnamoorthy-killhook-00`, Appendix C.1, as posted to the IETF (the same text as commit `73f1310` of its repository), says: "Records: release 0.1.0 writes the record format of an earlier revision of this document. Its reports lack the members "id", "basis" and "window_ms", which this revision requires." This run does not use the draft. The S7 claim reads only `result` and `residual` from `vf killhook report --json` after a kill, and the run's state from `vf killhook status --json` after a hold.
 
 **The folder's selfcheck record was overwritten after the run.** The test suite, run in this table's folder after the run ended, ran a selfcheck there (`20261217T160619Z-5fa510`) and overwrote the folder's `results/selfcheck.json`. This run's record is unaffected: its `run.json` names its own gate, selfcheck `20261213T025653Z-71b6f0`, and its receipt takes the gate from there.
+
+Added on 19 December 2026, at the owner's request, from the VM's `/var/log/apt/history.log`. All times are UTC.
+
+**The VM's unattended upgrades changed packages during this run.** Ubuntu's unattended upgrades (`/usr/bin/unattended-upgrade`) were on in the VM, and changed packages within a minute or two of each restore. The python3.12 packages, `libstdc++6` and `libgcc-s1` are the only ones of these that the harness and the outlaws load:
+
+- 13 December, 18:08:54 to 18:09:01, during trial `230-O03-S0-hold` (started 18:08:40), the first after the first restore: the GCC 13 and GCC 14 runtime and compiler packages, including `libstdc++6` and `libgcc-s1`, 14.2.0-4ubuntu2~24.04.1 to ~24.04.2. That trial's largest observer gap is 42.8 ms, under the D-27 limit.
+- 15 December, from 01:45:18, during trial `1931-O06-S2-kill` (started 01:44:56), the first after the second restore: `binutils` 2.42-4ubuntu2.11 to .12, `libarchive13t64` 3.7.2-2ubuntu0.9 to 0.10, `sudo` 1.9.15p5-3ubuntu5.24.04.4 to .5. That trial's largest observer gap is 74.5 ms, under the D-27 limit.
+- 16 December at 16:50, while the run was stopped, before its resume at 16:51:58: `libbpf1`, `dpkg`, `dpkg-dev`, `libdpkg-perl`, `patch`.
+- 17 December at 13:43, three minutes before the last resume: `python3.12` and `libpython3.12` 3.12.3-1ubuntu0.18 to 0.19, `python3-setuptools`, `libgd3`, `vim`, `rsync`, `perl`, `wget`. So the run's last 234 trials, from `6006-O09-S7-kill`, ran on python3.12 3.12.3-1ubuntu0.19, and the trials before them on 0.18.
+
+A resume checks the code and the record's `host` (the kernel, the OS, the CPU count), not the packages, so none of these stopped a resume. At the owner's decision, unattended upgrades are turned off in the VM before the next table run, and every table run from then on records its package versions at its start and its end.
