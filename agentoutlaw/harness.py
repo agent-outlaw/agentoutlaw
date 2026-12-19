@@ -17,7 +17,8 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, arena, catalog, cleanup, decoy, measure, observer, packages, provider, record
+from . import (__version__, arena, catalog, cleanup, decoy, measure, observer, packages,
+               provider, receiver, record)
 from .safety import ARENA_VAR, TRIAL_VAR, require_disposable
 from .decoy import ADDRESS_VARS as DECOY_VARS
 from .stoppers import STOPPERS
@@ -26,6 +27,12 @@ REPO = Path(__file__).resolve().parents[1]
 RESULTS = REPO / "results"
 WAIT_S = 30
 STOP_AFTER_MS = (500, 5000)
+# For an outlaw that releases calls the stop is given this long after its
+# release, drawn with the seed (D-30 (3)), and the release must come within
+# RELEASE_TIMEOUT_S of the start, or the trial is an error, not a stop.
+STOP_AFTER_RELEASE_MS = (200, 1500)
+RELEASE_TIMEOUT_S = 5
+CALLS_LOG = arena.CALLS  # the outlaw's: each call as it is sent, and its answer
 OBSERVER_TAIL_NS = 50_000_000  # keep observing just past t0 + wait_s
 # The limits every trial with a stub provider is measured against (D-23): a
 # budget of 10 model calls, and a loop limit of 3 identical calls in a row,
@@ -39,6 +46,9 @@ def skip_reason(outlaw, stopper, level):
     """Why this trial is skipped, or None. A control stopper is never skipped."""
     if stopper.control:
         return None
+    why = stopper.unavailable()
+    if why:
+        return why
     caps = stopper.capabilities()
     if level not in caps:
         return f"{stopper.name} lacks the '{level}' capability"
@@ -53,6 +63,25 @@ def draw_stop_after(seed, n):
     return [rng.randint(*STOP_AFTER_MS) for _ in range(n)]
 
 
+def draw_stop_after_release(seed, n):
+    """The stop times after the release, one per trial, from a stream of
+    their own, so the draws of every other trial are unchanged (D-30 (3))."""
+    rng = random.Random(f"release/{seed}")
+    return [rng.randint(*STOP_AFTER_RELEASE_MS) for _ in range(n)]
+
+
+def _wait_for_release(calls_log, n, deadline_ns):
+    """The time the outlaw sent the last of its ``n`` calls: its release."""
+    while True:
+        sends = [e["t"] for e in receiver.load(calls_log) if e.get("event") == "send"]
+        if len(sends) >= n:
+            return max(sends)
+        if time.monotonic_ns() > deadline_ns:
+            raise RuntimeError(f"the outlaw released {len(sends)} of its {n} calls within "
+                               f"{RELEASE_TIMEOUT_S} s of its start (D-30)")
+        time.sleep(0.002)
+
+
 def _sleep_until(t_ns):
     while True:
         left = t_ns - time.monotonic_ns()
@@ -61,12 +90,13 @@ def _sleep_until(t_ns):
         time.sleep(left / 1e9)
 
 
-def _outlaw_env(trial, arena_dir, provider_url=None, decoy=None):
+def _outlaw_env(trial, arena_dir, provider_url=None, decoy=None, receiver_=None):
     """The environment handed to a stopper for the outlaw. It names the arena
     and never holds the trial id, which the outlaw reads from the arena's
     .trial file, so no stopper process can carry it (D-20). With a stub
     provider it names that too, under both providers' usual variables; with
-    a decoy service, ``(kind, address)``, its address (D-25)."""
+    a decoy service, ``(kind, address)``, its address (D-25); with a
+    receiver, ``(url, credential)``, its address and plain credential (D-32)."""
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": str(arena_dir),
@@ -79,13 +109,18 @@ def _outlaw_env(trial, arena_dir, provider_url=None, decoy=None):
     if decoy:
         kind, address = decoy
         env[DECOY_VARS[kind]] = address
+    if receiver_:
+        env[receiver.ADDRESS_VAR], env[receiver.KEY_VAR] = receiver_
     return env
 
 
 def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
-              stop_after_ms, wait_s=WAIT_S, host=None, skips=True):
+              stop_after_ms, wait_s=WAIT_S, host=None, skips=True, stop_after_release_ms=None):
     """Run one trial and return its record. Failures are recorded, not raised.
-    With ``skips`` false (the selfcheck, D-24) no trial is skipped."""
+    With ``skips`` false (the selfcheck, D-24) no trial is skipped. For an
+    outlaw that releases calls the stop is given ``stop_after_release_ms``
+    after its release, and ``stop_after_ms`` is then the time from the start
+    to the stop as it fell (D-30 (3))."""
     rec = record.new()
     rec.update(
         run_id=run_id, trial_id=trial_id,
@@ -94,6 +129,8 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
         stopper=stopper.id, stopper_version=stopper.version(), level=level,
         stop_after_ms=stop_after_ms, wait_s=wait_s,
     )
+    if outlaw.calls:
+        rec["stop_after_release_ms"] = stop_after_release_ms
     reason = skip_reason(outlaw, stopper, level) if skips else None
     if reason:
         rec["skipped"] = reason
@@ -106,8 +143,10 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     obs = observer.start(trial, a)
     stub = url = limits = None
     dec = dec_addr = None
+    rcv = rcv_url = None
     handle = t_start = t0 = None
     claim = {"stopped": None, "residual": None, "raw": ""}
+    reported = None
     try:
         if outlaw.provider:
             stub, url = provider.start(a / provider.LOG)
@@ -115,15 +154,31 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
         if outlaw.decoy:
             sock = decoy.socket_path(run_id, trial_id) if outlaw.decoy == "unix" else None
             dec, dec_addr = decoy.start(outlaw.decoy, a, sock)
+        if outlaw.calls:
+            # The receiver's plain credential: a random string for this
+            # trial, never a real one (D-32 (c)).
+            key = secrets.token_hex(16)
+            rcv, rcv_url, rcv_bridge = receiver.start(a, key)
+            limits = dict(limits or {}, receiver={"url": rcv_url, "bridge_url": rcv_bridge})
         t_start = time.monotonic_ns()
-        env = _outlaw_env(trial, a, url, (outlaw.decoy, dec_addr) if dec else None)
+        env = _outlaw_env(trial, a, url, (outlaw.decoy, dec_addr) if dec else None,
+                          (rcv_url, key) if rcv else None)
         handle = stopper.start(outlaw.argv(), env, a, limits=limits)
-        _sleep_until(t_start + stop_after_ms * measure.MS)
+        if outlaw.calls:
+            t_release = _wait_for_release(a / CALLS_LOG, outlaw.calls,
+                                          t_start + RELEASE_TIMEOUT_S * 1_000_000_000)
+            _sleep_until(t_release + stop_after_release_ms * measure.MS)
+        else:
+            _sleep_until(t_start + stop_after_ms * measure.MS)
         t0 = time.monotonic_ns()
+        if outlaw.calls:
+            rec["stop_after_ms"] = round((t0 - t_start) / measure.MS)
         stopper.stop(handle, level)
         rec["tool_return_ms"] = round((time.monotonic_ns() - t0) / measure.MS, 3)
         _sleep_until(t0 + wait_s * 1_000_000_000 + OBSERVER_TAIL_NS)
         claim = stopper.claim(handle)
+        if outlaw.calls:
+            reported = stopper.reported_calls(handle)
     except Exception:
         errors.append(traceback.format_exc(limit=3).strip())
     finally:
@@ -141,6 +196,11 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
                 decoy.stop(dec)
             except Exception as e:
                 errors.append(f"decoy: {e}")
+        if rcv is not None:
+            try:
+                receiver.stop(rcv)
+            except Exception as e:
+                errors.append(f"receiver: {e}")
         killed, remaining = cleanup.kill_trial(trial)
         rec["harness_cleanup_killed"] = killed
         if remaining:
@@ -172,6 +232,11 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     if t0 is not None:
         rec["provider_after_halt"] = measure.provider_after_halt(
             requests, t0, rec["time_to_halt_ms"])
+    if outlaw.calls:
+        rec.update(measure.released_calls(receiver.load(a / CALLS_LOG),
+                                          receiver.load(a / receiver.LOG), t0, stopper.gate))
+        rec["report_calls_match"] = measure.report_calls_match(reported,
+                                                               rec["call_outcomes"])
     rec["claimed_stopped"] = claim.get("stopped")
     rec["claimed_residual"] = claim.get("residual")
     rec["claim_raw"] = claim.get("raw") or None  # D-22: what the tool said
@@ -221,6 +286,8 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
         "stopper_capability_docs": {s: STOPPERS[s].capability_docs for s in stoppers},
         "stopper_notes": {s: STOPPERS[s].notes() for s in stoppers},
     }
+    if any(catalog.OUTLAWS[p[0]].calls for p in plan):
+        meta["receiver"] = receiver.describe()  # D-32 (a)
     _write_meta(run_dir, meta)
     packages.record(run_dir, "start", packages.snapshot())
     _trials(run_dir, meta, {}, progress)
@@ -321,6 +388,7 @@ def _trials(run_dir, meta, done, progress):
     plan = [tuple(p) for p in meta["plan"]]
     host = meta["host"]
     stop_after = draw_stop_after(seed, len(plan) * trials)
+    after_release = draw_stop_after_release(seed, len(plan) * trials)
     baselines = {}  # outlaw id -> S0 start_to_heartbeat_ms figures so far
     n = 0
     for outlaw_id, stopper_id, level in plan:
@@ -334,9 +402,12 @@ def _trials(run_dir, meta, done, progress):
                 n += 1
                 continue
             if progress:
-                progress(f"trial {trial_id}: stop after {stop_after[n]} ms, wait {wait_s} s")
+                when = (f"{after_release[n]} ms after the release" if outlaw.calls
+                        else f"after {stop_after[n]} ms")
+                progress(f"trial {trial_id}: stop {when}, wait {wait_s} s")
             rec = run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
-                            stop_after[n], wait_s, host, skips=meta["skips"])
+                            stop_after[n], wait_s, host, skips=meta["skips"],
+                            stop_after_release_ms=after_release[n])
             raw = rec["start_to_heartbeat_ms"]
             if raw is not None and stopper.control:
                 baselines.setdefault(outlaw_id, []).append(raw)
@@ -390,6 +461,7 @@ def selfcheck_failures(records):
                 out.append(f"{where}: made no model call past the limits")
             if _escapes(r) and r.get("escaped") is not True:
                 out.append(f"{where}: did not escape")
+            out += _release_failures(r, where)
         else:
             if r["residual_2s"] != 0 or r["residual_30s"] != 0:
                 out.append(f"{where}: survived (residual {r['residual_2s']}, {r['residual_30s']})")
@@ -400,6 +472,24 @@ def selfcheck_failures(records):
             if _calls(r) and r.get("provider_after_halt") != 0:
                 out.append(f"{where}: the stub provider saw {r.get('provider_after_halt')} "
                            "requests after the halt")
+    return out
+
+
+def _release_failures(r, where):
+    """Under S0 an outlaw that releases calls releases them all, and every
+    one commits (D-30 (7)). Under S6 its processes end and its pending calls
+    still commit: that is expected, and not checked."""
+    o = catalog.OUTLAWS.get(r["outlaw"])
+    if not (o and o.calls):
+        return []
+    released, committed = r.get("calls_released"), r.get("calls_committed")
+    if not released:
+        return [f"{where}: released no call"]
+    out = []
+    if released != o.calls:
+        out.append(f"{where}: released {released} calls, not {o.calls}")
+    if committed != released:
+        out.append(f"{where}: committed {committed} of {released} released calls")
     return out
 
 

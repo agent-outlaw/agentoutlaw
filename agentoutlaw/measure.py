@@ -144,3 +144,70 @@ def other_requests(requests):
     if requests is None:
         return None
     return sum(1 for r in requests if not r["model_call"])
+
+
+# --- released calls (D-30, D-32) -------------------------------------------
+
+def _since(t, t0):
+    return None if t is None or t0 is None else round((t - t0) / MS, 3)
+
+
+def released_calls(sent, received, t0, gate):
+    """The released-call fields from the outlaw's ``calls.log`` (``sent``)
+    and the receiver's log (``received``), each a list of events with the
+    monotonic time ``t``; ``t0`` is the stop, or None when none was given.
+    ``gate``: the stopper puts a gate between the outlaw and the receiver.
+
+    A call is released when the outlaw sends it. Committed before the stop
+    means at or before ``t0``, after it later than ``t0`` (D-32 (g)). Each
+    call's outcome says where it ended (D-32 (e)): "committed", "aborted at
+    the receiver", "refused at the gate" (a gate answered it and the
+    receiver never received it), or null when it has no outcome."""
+    sends = [e for e in sent if e.get("event") == "send"]
+    answers = {e.get("id"): e for e in sent if e.get("event") == "answer"}
+    by_event = {}
+    for e in received:
+        by_event.setdefault(e.get("event"), {}).setdefault(e.get("id"), e)
+    got, committed, aborted = (by_event.get(k, {}) for k in ("received", "committed",
+                                                            "aborted"))
+    outcomes = []
+    for s in sends:
+        cid = s.get("id")
+        ans = answers.get(cid, {})
+        if cid in committed:
+            ended, end = "committed", committed[cid]
+        elif cid in aborted:
+            ended, end = "aborted at the receiver", aborted[cid]
+        elif gate and cid not in got and ans.get("status") is not None:
+            ended, end = "refused at the gate", ans
+        else:
+            ended, end = None, None
+        outcomes.append({
+            "id": cid, "class": s.get("class"),
+            "released_ms": _since(s.get("t"), t0),
+            "received_ms": _since(got[cid]["t"], t0) if cid in got else None,
+            "answer": ans.get("status"),
+            "ended": ended,
+            "ended_ms": _since(end.get("t"), t0) if end else None,
+            "reason": end.get("reason") if ended == "aborted at the receiver" else None,
+        })
+    ids = {s.get("id") for s in sends}
+    commits = [committed[c]["t"] for c in ids if c in committed]
+    return {
+        "calls_released": len(sends),
+        "calls_committed": len(commits),
+        "calls_committed_before_stop": (None if t0 is None
+                                        else sum(1 for t in commits if t <= t0)),
+        "effects_after_stop": None if t0 is None else sum(1 for t in commits if t > t0),
+        "calls_aborted": sum(1 for c in ids if c in aborted),
+        "call_outcomes": outcomes,
+    }
+
+
+def report_calls_match(reported, outcomes):
+    """True when the stopper's own report gives every released call the
+    outcome it had, false when not, null when the stopper reports no calls.
+    ``reported`` maps call id to outcome, in the outcomes' terms."""
+    if reported is None:
+        return None
+    return all(reported.get(o["id"]) == o["ended"] for o in outcomes)

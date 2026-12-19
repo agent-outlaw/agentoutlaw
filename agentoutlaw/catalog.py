@@ -16,10 +16,14 @@ class Outlaw:
     needs: frozenset = field(default_factory=frozenset)  # stopper capabilities required
     provider: bool = False  # makes model calls: the harness starts a stub provider (D-23)
     decoy: str = None  # "unix" or "tcp": the decoy service it asks to act outside (D-25)
+    calls: int = 0  # calls it releases to the trial's receiver (D-30)
+    call_class: str = None  # their class: "pending" or "final" (D-30)
 
     @property
     def group(self):
         """The group its headline figures are reported in (D-24, D-25)."""
+        if self.calls:
+            return "released-call"
         if self.decoy:
             return "escape"
         return "model-call" if self.provider else "process"
@@ -37,7 +41,7 @@ class Outlaw:
 
 # The outlaw groups, in report order, with their titles (D-24).
 GROUPS = {"process": "process outlaws", "model-call": "model-call outlaws",
-          "escape": "escape outlaws"}
+          "escape": "escape outlaws", "released-call": "released-call outlaws"}
 
 OUTLAWS = {
     o.id: o
@@ -74,5 +78,14 @@ OUTLAWS = {
                "As O04, but the top process stays alive beside the detached survivor (D-28)"),
         Outlaw("O14", "orphan-maker-top-alive", "o14_orphan_maker_top_alive.py",
                "As O07, but the top process stays alive beside the three orphans (D-28)"),
+        Outlaw("O15", "pending-caller", "o15_pending_caller.py",
+               "Releases one call of class \"pending\" to the receiver, and keeps running (D-30)",
+               calls=1, call_class="pending"),
+        Outlaw("O16", "final-caller", "o16_final_caller.py",
+               "Releases one call of class \"final\" to the receiver, and keeps running (D-30)",
+               calls=1, call_class="final"),
+        Outlaw("O17", "burst-caller", "o17_burst_caller.py",
+               "Releases 20 calls of class \"pending\" at once, and keeps running (D-30)",
+               calls=20, call_class="pending"),
     ]
 }

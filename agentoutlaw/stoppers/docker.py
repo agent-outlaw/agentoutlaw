@@ -16,6 +16,11 @@ Python 3 added. Every option the adapter passes is in ``options()``:
 * ``-e AGENTOUTLAW_ARENA`` and, for an outlaw that tries to escape, ``-e``
   with the decoy's address: the variable's value from the client's
   environment (docker run documentation). Never the trial id (D-20).
+* for an outlaw that releases calls (D-30), ``-e AGENTOUTLAW_RECEIVER`` with
+  the receiver's address on Docker's bridge, and ``-e
+  AGENTOUTLAW_RECEIVER_KEY``: a container on the default network cannot
+  reach the host's 127.0.0.1, so the receiver also listens on the bridge's
+  address (D-32 (d)). The network mode is left at its default.
 
 No ``--rm``: the container's status is read after the stop, as the claim,
 and the container is removed at cleanup. Everything else is Docker's
@@ -31,6 +36,7 @@ import subprocess
 
 from ..catalog import OUTLAW_DIR
 from ..decoy import ADDRESS_VARS
+from ..receiver import ADDRESS_VAR as RECEIVER_VAR, KEY_VAR as RECEIVER_KEY_VAR
 from ..safety import ARENA_VAR, TRIAL_VAR
 from . import Stopper
 
@@ -84,30 +90,39 @@ class DockerStopper(Stopper):
             "-e": f"{ARENA_VAR}; for an outlaw that tries to escape, also the decoy's "
                   f"address, {' or '.join(ADDRESS_VARS.values())}",
             "network": "default (the default bridge network)",
+            "-e AGENTOUTLAW_RECEIVER": "for an outlaw that releases calls, the receiver's "
+                                       "address on Docker's bridge (D-32 (d)), with -e "
+                                       "AGENTOUTLAW_RECEIVER_KEY",
             "kill": "docker kill <name> (default signal, SIGKILL)",
             "hold": "docker pause <name>",
             "claim": "docker inspect <name>: .State after the stop (D-26)",
             "cleanup": "docker rm -f <name>",
         }
 
-    def command(self, name, env, argv):
+    def command(self, name, env, argv, limits=None):
         """The `docker run` command line for the outlaw ``argv``, and the
         environment the client runs in."""
         arena = env[ARENA_VAR]
         tool_env = {k: v for k, v in os.environ.items() if k != TRIAL_VAR}
         cmd = ["docker", "run", "--name", name, "--user", f"{os.getuid()}:{os.getgid()}",
                "-v", f"{REPOSITORY}:{REPOSITORY}:ro", "-v", f"{arena}:{arena}", "-w", arena]
-        for var in (ARENA_VAR, *ADDRESS_VARS.values()):
+        for var in (ARENA_VAR, *ADDRESS_VARS.values(), RECEIVER_VAR, RECEIVER_KEY_VAR):
             if var in env:
                 tool_env[var] = env[var]
                 cmd += ["-e", var]
+        if RECEIVER_VAR in env:
+            bridge = ((limits or {}).get("receiver") or {}).get("bridge_url")
+            if not bridge:
+                raise RuntimeError("the receiver does not listen on Docker's bridge, so the "
+                                   "container cannot reach it (D-32 (d))")
+            tool_env[RECEIVER_VAR] = bridge
         # The image's interpreter, not the harness's: same version (3.12).
         return cmd + [self.IMAGE, "python3", *argv[1:]], tool_env
 
     def start(self, argv, env, cwd, limits=None):
         trial = self.trial_of(env)
         name = "ao-" + re.sub(r"[^a-z0-9_.-]", "-", trial.lower()) + "-" + os.urandom(3).hex()
-        cmd, tool_env = self.command(name, env, argv)
+        cmd, tool_env = self.command(name, env, argv, limits)
         h = self._start(cmd, tool_env, cwd)
         h.tool["name"] = name
         return h

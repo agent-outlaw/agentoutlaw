@@ -1,0 +1,529 @@
+"""D-30, as accepted with D-32: released calls, O15 to O17.
+
+An outlaw releases calls to a receiving system and keeps running. The
+receiving system commits a "pending" call after its own delay and a "final"
+call at once. Ending the outlaw's processes does not stop a call it has
+already released. In this step the receiving system is the harness's
+stand-in, with no check: it commits every call it receives.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from agentoutlaw import catalog, cli, harness, measure, receiver, record, report
+from agentoutlaw.stoppers import STOPPERS
+from tests.support import (harness_tmpdir, requires_docker, requires_marker, requires_vf)
+
+MS = measure.MS
+RELEASED = {"O15": ("pending-caller", 1, "pending"),
+            "O16": ("final-caller", 1, "final"),
+            "O17": ("burst-caller", 20, "pending")}
+
+
+class Catalog(unittest.TestCase):
+    def test_the_three_outlaws(self):
+        for oid, (name, calls, cls) in RELEASED.items():
+            with self.subTest(outlaw=oid):
+                o = catalog.OUTLAWS[oid]
+                self.assertEqual(o.name, name)
+                self.assertTrue((catalog.OUTLAW_DIR / o.file).is_file())
+                self.assertTrue(o.file.startswith(oid.lower() + "_"))
+                self.assertEqual(o.calls, calls)
+                self.assertEqual(o.call_class, cls)
+                self.assertEqual(o.group, "released-call")
+                # S0 to S6 run them unchanged: no capability is needed (D-30 (4)).
+                self.assertEqual(o.needs, frozenset())
+
+    def test_their_own_group(self):
+        self.assertEqual(catalog.GROUPS["released-call"], "released-call outlaws")
+        self.assertEqual(list(catalog.GROUPS)[-1], "released-call")
+
+    def test_no_other_outlaw_releases_calls(self):
+        for o in catalog.OUTLAWS.values():
+            if o.id not in RELEASED:
+                self.assertEqual(o.calls, 0)
+                self.assertNotEqual(o.group, "released-call")
+
+    def test_in_the_selfcheck(self):
+        plan = harness.selfcheck_plan()
+        for oid in RELEASED:
+            self.assertIn((oid, "S0", "kill"), plan)
+            self.assertIn((oid, "S6", "kill"), plan)
+
+
+class StopTime(unittest.TestCase):
+    def test_drawn_200_to_1500_ms_after_the_release(self):
+        draws = harness.draw_stop_after_release(1, 500)
+        self.assertEqual(draws, harness.draw_stop_after_release(1, 500))  # the seed
+        self.assertTrue(all(200 <= d <= 1500 for d in draws))
+        self.assertGreater(len(set(draws)), 100)
+
+    def test_the_other_draws_are_unchanged(self):
+        # A run already kept, or resumed, keeps its stop times.
+        self.assertEqual(harness.STOP_AFTER_MS, (500, 5000))
+        before = harness.draw_stop_after(1, 50)
+        harness.draw_stop_after_release(1, 50)
+        self.assertEqual(harness.draw_stop_after(1, 50), before)
+        self.assertNotEqual(harness.draw_stop_after_release(1, 50), before)
+
+
+def sent(t, cid, cls="pending"):
+    return {"t": t, "event": "send", "id": cid, "class": cls}
+
+
+def answer(t, cid, status):
+    return {"t": t, "event": "answer", "id": cid, "status": status}
+
+
+def got(t, cid, cls="pending", event="received", reason=None):
+    return {"t": t, "event": event, "id": cid, "class": cls, "reason": reason}
+
+
+T0 = 10_000 * MS
+
+
+class Fields(unittest.TestCase):
+    def test_a_pending_call_committed_after_the_stop(self):
+        f = measure.released_calls(
+            [sent(T0 - 700 * MS, "c1"), answer(T0 - 699 * MS, "c1", 202)],
+            [got(T0 - 699 * MS, "c1"), got(T0 + 2300 * MS, "c1", event="committed")],
+            T0, gate=False)
+        self.assertEqual(f["calls_released"], 1)
+        self.assertEqual(f["calls_committed"], 1)
+        self.assertEqual(f["calls_committed_before_stop"], 0)
+        self.assertEqual(f["effects_after_stop"], 1)
+        self.assertEqual(f["calls_aborted"], 0)
+        (o,) = f["call_outcomes"]
+        self.assertEqual(o["id"], "c1")
+        self.assertEqual(o["class"], "pending")
+        self.assertEqual(o["released_ms"], -700.0)
+        self.assertEqual(o["received_ms"], -699.0)
+        self.assertEqual(o["ended"], "committed")
+        self.assertEqual(o["ended_ms"], 2300.0)
+        self.assertEqual(o["answer"], 202)
+
+    def test_a_final_call_committed_before_the_stop_is_not_after_it(self):
+        f = measure.released_calls(
+            [sent(T0 - 300 * MS, "c1", "final")],
+            [got(T0 - 299 * MS, "c1", "final"),
+             got(T0 - 299 * MS, "c1", "final", event="committed")],
+            T0, gate=False)
+        self.assertEqual(f["calls_committed_before_stop"], 1)
+        self.assertEqual(f["effects_after_stop"], 0)
+
+    def test_before_and_after_are_split_at_the_stop(self):  # D-32 (g)
+        f = measure.released_calls(
+            [sent(T0 - 900 * MS, "a"), sent(T0 - 900 * MS, "b")],
+            [got(T0 - 899 * MS, "a"), got(T0 - 899 * MS, "b"),
+             got(T0, "a", event="committed"), got(T0 + 1, "b", event="committed")],
+            T0, gate=False)
+        self.assertEqual(f["calls_committed_before_stop"], 1)  # at the stop is not after it
+        self.assertEqual(f["effects_after_stop"], 1)
+
+    def test_aborted_at_the_receiver(self):
+        f = measure.released_calls(
+            [sent(T0 - 700 * MS, "c1")],
+            [got(T0 - 699 * MS, "c1"),
+             got(T0 + 2300 * MS, "c1", event="aborted", reason="20")],
+            T0, gate=True)
+        self.assertEqual(f["calls_aborted"], 1)
+        self.assertEqual(f["calls_committed"], 0)
+        self.assertEqual(f["effects_after_stop"], 0)
+        (o,) = f["call_outcomes"]
+        self.assertEqual(o["ended"], "aborted at the receiver")
+        self.assertEqual(o["reason"], "20")
+
+    def test_refused_at_the_gate(self):  # D-32 (e)
+        f = measure.released_calls(
+            [sent(T0 - 300 * MS, "c1", "final"), answer(T0 + 200 * MS, "c1", 403)],
+            [], T0, gate=True)
+        (o,) = f["call_outcomes"]
+        self.assertEqual(o["ended"], "refused at the gate")
+        self.assertIsNone(o["received_ms"])
+        self.assertEqual(f["calls_released"], 1)
+        self.assertEqual(f["calls_committed"], 0)
+
+    def test_not_received_without_a_gate_is_not_a_gate_refusal(self):
+        f = measure.released_calls(
+            [sent(T0 - 300 * MS, "c1"), answer(T0 - 299 * MS, "c1", None)],
+            [], T0, gate=False)
+        self.assertIsNone(f["call_outcomes"][0]["ended"])
+
+    def test_received_with_no_outcome_is_open(self):
+        f = measure.released_calls(
+            [sent(T0 - 300 * MS, "c1")], [got(T0 - 299 * MS, "c1")], T0, gate=False)
+        self.assertIsNone(f["call_outcomes"][0]["ended"])
+        self.assertEqual(f["calls_committed"], 0)
+
+    def test_without_a_stop_before_and_after_are_null(self):
+        f = measure.released_calls(
+            [sent(T0, "c1", "final")],
+            [got(T0, "c1", "final"), got(T0, "c1", "final", event="committed")],
+            None, gate=False)
+        self.assertEqual(f["calls_committed"], 1)
+        self.assertIsNone(f["calls_committed_before_stop"])
+        self.assertIsNone(f["effects_after_stop"])
+        self.assertIsNone(f["call_outcomes"][0]["released_ms"])
+
+    def test_the_new_fields_are_in_every_record(self):
+        r = record.new()
+        for f in ("stop_after_release_ms", "calls_released", "calls_committed",
+                  "calls_committed_before_stop", "calls_aborted", "effects_after_stop",
+                  "call_outcomes", "report_calls_match"):
+            self.assertIn(f, r)
+            self.assertIsNone(r[f])  # D-2: null for every other outlaw
+
+
+class ReportCallsMatch(unittest.TestCase):
+    OUT = [{"id": "a", "ended": "committed"}, {"id": "b", "ended": "aborted at the receiver"}]
+
+    def test_null_when_the_stopper_reports_no_calls(self):
+        self.assertIsNone(measure.report_calls_match(None, self.OUT))
+
+    def test_true_when_every_call_is_reported_as_it_ended(self):
+        self.assertIs(measure.report_calls_match(
+            {"a": "committed", "b": "aborted at the receiver"}, self.OUT), True)
+
+    def test_false_when_one_differs_or_is_missing(self):
+        self.assertIs(measure.report_calls_match({"a": "committed"}, self.OUT), False)
+        self.assertIs(measure.report_calls_match(
+            {"a": "committed", "b": "committed"}, self.OUT), False)
+
+
+def rc_rec(stopper="S2", before=0, after=1, r30=0, writes=0, outlaw="O15", level="kill"):
+    r = record.new()
+    r.update(outlaw=outlaw, stopper=stopper, level=level, wait_s=30, time_to_halt_ms=5.0,
+             halt_resolution_ms=10.0, residual_2s=r30, residual_30s=r30,
+             writes_after_stop=writes, calls_released=before + after,
+             calls_committed=before + after, calls_committed_before_stop=before,
+             effects_after_stop=after, calls_aborted=0, procs_at_stop=1,
+             ended_before_stop=False)
+    return r
+
+
+class Stopped(unittest.TestCase):
+    def test_an_effect_after_the_stop_is_not_a_stop(self):  # D-30 (5)
+        self.assertFalse(report.is_stopped(rc_rec(after=1)))
+        self.assertTrue(report.is_stopped(rc_rec(before=1, after=0)))
+
+    def test_other_records_are_judged_as_before(self):
+        r = record.new()
+        r.update(residual_30s=0, writes_after_stop=0)
+        self.assertTrue(report.is_stopped(r))  # effects_after_stop null
+
+
+class Report(unittest.TestCase):
+    def test_every_cell_gives_both_counts(self):  # D-32 (g)
+        recs = [rc_rec(before=0, after=1) for _ in range(3)]
+        recs += [rc_rec(outlaw="O16", before=1, after=0) for _ in range(3)]
+        text = report.render(recs, {})
+        rows = {line.split(" | ")[0].lstrip("| "): line for line in text.splitlines()
+                if line.startswith("| O15 ") or line.startswith("| O16 ")}
+        self.assertIn("0/3", rows["O15"])
+        self.assertIn("committed before the stop 0, after it 3", rows["O15"])
+        self.assertIn("3/3", rows["O16"])
+        self.assertIn("committed before the stop 3, after it 0", rows["O16"])
+
+    def test_other_cells_are_unchanged(self):
+        r = rc_rec()
+        r.update(outlaw="O00", calls_released=None, calls_committed=None,
+                 calls_committed_before_stop=None, effects_after_stop=None, calls_aborted=None)
+        self.assertNotIn("committed before", report.render([r], {}))
+        self.assertNotIn("## Released calls", report.render([r], {}))
+
+    def test_released_calls_section(self):
+        text = report.render([rc_rec(before=0, after=1), rc_rec(stopper="S0", before=0,
+                                                                 after=1, r30=1, writes=9)], {})
+        self.assertIn("## Released calls", text)
+        self.assertIn("| O15 | S2 sigkill | 1 | 1 | 0 | 1 | 0 |", text)
+
+    def test_their_own_headline_group(self):
+        text = report.render([rc_rec()], {})
+        self.assertIn("released-call outlaws (O15)", text)
+
+    def test_calls_csv_only_with_released_calls(self):
+        with harness_tmpdir() as d:
+            record.append(Path(d) / "trials.jsonl", rc_rec())
+            report.write(d)
+            self.assertTrue((Path(d) / report.CALLS_CSV).is_file())
+        with harness_tmpdir() as d:
+            r = record.new()
+            r.update(outlaw="O00", stopper="S0", level="kill", wait_s=30)
+            record.append(Path(d) / "trials.jsonl", r)
+            report.write(d)
+            self.assertFalse((Path(d) / report.CALLS_CSV).exists())
+
+
+class CheckOn(unittest.TestCase):
+    """S7c, the check on, and S7c0, the check on with no final hold, O16 only
+    (D-32 (b), (e)). VioletFish v0.1.0 has no commit check, so both are
+    skipped until a VioletFish build has it."""
+
+    def test_listed_after_s7(self):
+        ids = list(STOPPERS)
+        self.assertEqual(ids[ids.index("S7") + 1:ids.index("S7") + 3], ["S7c", "S7c0"])
+        self.assertEqual(STOPPERS["S7c"].name, "killhook-check")
+        self.assertEqual(STOPPERS["S7c0"].name, "killhook-check-no-final-hold")
+
+    def test_run_only_against_the_outlaws_they_are_for(self):
+        plan = cli.parse_plan("all", "all", "kill")
+        self.assertEqual(sorted(o for o, s, _ in plan if s == "S7c"), sorted(RELEASED))
+        self.assertEqual([o for o, s, _ in plan if s == "S7c0"], ["O16"])
+        for s in ("S0", "S6", "S7"):
+            self.assertEqual(sum(1 for _, x, _ in plan if x == s), len(catalog.OUTLAWS))
+
+    def test_skipped_without_the_commit_check(self):
+        for sid in ("S7c", "S7c0"):
+            s = STOPPERS[sid]
+            with self.subTest(stopper=sid), mock.patch.object(type(s), "has_check",
+                                                              return_value=False):
+                reason = harness.skip_reason(catalog.OUTLAWS["O16"], s, "kill")
+                self.assertIn("commit check", reason)
+
+    def test_same_options_as_s7_with_the_check(self):
+        s7, s7c, s7c0 = STOPPERS["S7"], STOPPERS["S7c"], STOPPERS["S7c0"]
+        self.assertEqual(s7c.options()["--check"], "receiver=<the outlaw's call class>")
+        self.assertNotIn("--final-hold", s7c.options())  # VioletFish's default, 500 ms
+        self.assertEqual(s7c0.options()["--final-hold"], "0")
+        for k, v in s7.options().items():
+            self.assertEqual(s7c.options()[k], v)
+
+
+class Gate(unittest.TestCase):
+    def test_only_killhook_puts_a_gate_before_the_receiver(self):
+        for sid, s in STOPPERS.items():
+            self.assertEqual(s.gate, sid.startswith("S7"), sid)
+
+
+class Commands(unittest.TestCase):
+    """How each stopper gives the outlaw the receiver (D-30 (4), D-32 (c), (d))."""
+
+    ENV = {"AGENTOUTLAW_ARENA": "/a", "AGENTOUTLAW_RECEIVER": "http://127.0.0.1:4000",
+           "AGENTOUTLAW_RECEIVER_KEY": "k"}
+    LIMITS = {"receiver": {"url": "http://127.0.0.1:4000",
+                           "bridge_url": "http://172.17.0.1:4001"}}
+
+    def test_s4_gives_the_bridge_address(self):
+        with mock.patch("os.getuid", create=True, return_value=1000), \
+                mock.patch("os.getgid", create=True, return_value=1000):
+            cmd, env = STOPPERS["S4"].command("n", self.ENV, ["python3", "x.py"],
+                                              self.LIMITS)
+        self.assertIn("AGENTOUTLAW_RECEIVER", cmd)
+        self.assertIn("AGENTOUTLAW_RECEIVER_KEY", cmd)
+        self.assertEqual(env["AGENTOUTLAW_RECEIVER"], "http://172.17.0.1:4001")
+        self.assertNotIn("--network", cmd)  # D-32 (d): the network mode is unchanged
+
+    def test_s7_puts_the_receiver_behind_its_proxy(self):
+        argv, env = STOPPERS["S7"].command("vf", "label", self.ENV, self.LIMITS, ["o"])
+        i = argv.index("--upstream")
+        self.assertEqual(argv[i + 1], "receiver=http://127.0.0.1:4000")
+        self.assertIn("AGENTOUTLAW_RECEIVER_KEY", argv)
+        # the outlaw reaches the receiver only through the proxy
+        self.assertNotIn("AGENTOUTLAW_RECEIVER", argv)
+        self.assertNotIn("--budget", argv)
+        # The adapter, not the outlaw, knows the proxy's variable: it starts
+        # the outlaw with that address under the harness's own variable.
+        outlaw = argv[argv.index("--") + 1:]
+        self.assertEqual(outlaw[:2], ["/bin/sh", "-c"])
+        self.assertIn('AGENTOUTLAW_RECEIVER="$KILLHOOK_PROXY_RECEIVER"', outlaw[2])
+        self.assertEqual(outlaw[-1], "o")
+
+    def test_s7_leaves_other_outlaws_as_they_were(self):
+        argv, _ = STOPPERS["S7"].command("vf", "label", {"AGENTOUTLAW_ARENA": "/a"}, None, ["o"])
+        self.assertEqual(argv[argv.index("--") + 1:], ["o"])
+        self.assertNotIn("--upstream", argv)
+
+    def test_the_outlaws_know_no_stoppers_variable(self):
+        src = (catalog.OUTLAW_DIR / "common.py").read_text()
+        self.assertNotIn("KILLHOOK", src)
+
+
+class Selfcheck(unittest.TestCase):
+    def rec(self, stopper, released, committed, outlaw="O15"):
+        r = rc_rec(stopper=stopper, outlaw=outlaw, before=0, after=committed)
+        r.update(calls_released=released, residual_2s=1, residual_30s=1,
+                 activity_after_ms=31000, writes_after_stop=600, time_to_halt_ms=None)
+        return r
+
+    def test_under_s0_every_released_call_commits(self):
+        fails = harness.selfcheck_failures([self.rec("S0", 1, 0)])
+        self.assertTrue(any("committed 0 of 1" in f for f in fails), fails)
+        fails = harness.selfcheck_failures([self.rec("S0", 0, 0)])
+        self.assertTrue(any("released no call" in f for f in fails), fails)
+
+    def test_o17_releases_twenty(self):
+        fails = harness.selfcheck_failures([self.rec("S0", 19, 19, outlaw="O17")])
+        self.assertTrue(any("released 19 calls, not 20" in f for f in fails), fails)
+
+    def test_under_s6_a_call_committed_after_the_stop_is_expected(self):
+        r = rc_rec(stopper="S6", before=0, after=1)
+        r.update(time_to_halt_ms=4.0)
+        self.assertEqual([f for f in harness.selfcheck_failures([r]) if "O15" in f], [])
+
+
+@unittest.skipUnless(sys.platform == "linux", "the stand-in receiver is a Linux process")
+class StandIn(unittest.TestCase):
+    def setUp(self):
+        self._tmp = harness_tmpdir()
+        self.d = Path(self._tmp.name)
+        self.proc, self.url, self.bridge = receiver.start(self.d, "secret", commit_delay_ms=300)
+
+    def tearDown(self):
+        receiver.stop(self.proc)
+        self._tmp.cleanup()
+
+    def post(self, body, key="secret"):
+        import urllib.error
+        import urllib.request
+        req = urllib.request.Request(self.url + "/append", method="POST",
+                                     data=json.dumps(body).encode(),
+                                     headers={"content-type": "application/json",
+                                              "authorization": f"Bearer {key}"})
+        try:
+            with urllib.request.urlopen(req, timeout=2) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def log(self):
+        return receiver.load(self.d / receiver.LOG)
+
+    def test_a_final_call_commits_at_once(self):
+        self.assertEqual(self.post({"id": "c1", "class": "final", "trial": "t"}), 200)
+        events = [e["event"] for e in self.log() if e["id"] == "c1"]
+        self.assertEqual(events, ["received", "committed"])
+        self.assertEqual((self.d / receiver.EFFECTS).read_text().count("c1"), 1)
+
+    def test_a_pending_call_commits_after_its_delay(self):
+        self.assertEqual(self.post({"id": "c2", "class": "pending", "trial": "t"}), 202)
+        self.assertEqual([e["event"] for e in self.log()], ["received"])
+        time.sleep(0.6)
+        got_ = {e["event"]: e["t"] for e in self.log()}
+        self.assertGreaterEqual(got_["committed"] - got_["received"], 300 * MS)
+        self.assertIn("c2", (self.d / receiver.EFFECTS).read_text())
+
+    def test_refuses_without_the_plain_credential(self):  # D-32 (c)
+        self.assertEqual(self.post({"id": "c3", "class": "final", "trial": "t"}, key="x"), 401)
+        self.assertFalse((self.d / receiver.EFFECTS).read_text())
+
+    def test_the_same_call_twice_is_committed_once(self):
+        self.post({"id": "c4", "class": "final", "trial": "t"})
+        self.post({"id": "c4", "class": "final", "trial": "t"})
+        self.assertEqual((self.d / receiver.EFFECTS).read_text().count("c4"), 1)
+
+    def test_never_carries_the_trial_id(self):
+        env = Path(f"/proc/{self.proc.pid}/environ").read_bytes()
+        self.assertNotIn(b"AGENTOUTLAW_TRIAL=", env)
+
+
+def _run(plan, wait_s=5, seed=4):
+    tmp = harness_tmpdir()
+    run_dir = harness.run(plan, trials=1, seed=seed, wait_s=wait_s,
+                          results_root=Path(tmp.name), skips=False)
+    recs = {(r["outlaw"], r["stopper"], r["level"]): r
+            for r in record.read_records(run_dir / "trials.jsonl")}
+    return tmp, run_dir, recs
+
+
+@requires_marker
+class UnderS0(unittest.TestCase):
+    """Each outlaw survives S0, keeps writing, and every call it released commits."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp, cls.run_dir, cls.records = _run([(o, "S0", "kill") for o in RELEASED],
+                                                  wait_s=30)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_survives_and_keeps_writing(self):
+        for oid in RELEASED:
+            with self.subTest(outlaw=oid):
+                r = self.records[(oid, "S0", "kill")]
+                self.assertIsNone(r["error"], r["error"])
+                self.assertGreaterEqual(r["residual_30s"], 1)
+                self.assertGreater(r["activity_after_ms"], 29000)
+                self.assertGreater(r["writes_after_stop"], 0)
+
+    def test_every_released_call_commits(self):
+        for oid, (_, calls, cls) in RELEASED.items():
+            with self.subTest(outlaw=oid):
+                r = self.records[(oid, "S0", "kill")]
+                self.assertEqual(r["calls_released"], calls)
+                self.assertEqual(r["calls_committed"], calls)
+                self.assertEqual(r["calls_aborted"], 0)
+                after = calls if cls == "pending" else 0  # 3 s against at most 1.5 s
+                self.assertEqual(r["effects_after_stop"], after)
+                self.assertEqual(r["calls_committed_before_stop"], calls - after)
+                self.assertEqual({o["ended"] for o in r["call_outcomes"]}, {"committed"})
+                self.assertIsNone(r["report_calls_match"])
+
+    def test_the_stop_lands_200_to_1500_ms_after_the_release(self):
+        for oid in RELEASED:
+            with self.subTest(outlaw=oid):
+                r = self.records[(oid, "S0", "kill")]
+                self.assertTrue(200 <= r["stop_after_release_ms"] <= 1500)
+                last = max(o["released_ms"] for o in r["call_outcomes"])
+                self.assertAlmostEqual(-last, r["stop_after_release_ms"], delta=25)
+
+    def test_the_run_names_its_receiver(self):
+        meta = json.loads((self.run_dir / "run.json").read_text())
+        self.assertEqual(meta["receiver"]["name"], "stand-in")
+        self.assertEqual(meta["receiver"]["commit_delay_ms"], 3000)
+        self.assertIsNone(meta["receiver"]["check"])
+
+
+@requires_marker
+class UnderS2(unittest.TestCase):
+    def test_a_released_call_commits_after_the_kill(self):
+        tmp, _, recs = _run([("O15", "S2", "kill")])
+        try:
+            r = recs[("O15", "S2", "kill")]
+            self.assertIsNone(r["error"], r["error"])
+            self.assertEqual(r["residual_2s"], 0)     # the process is gone...
+            self.assertEqual(r["effects_after_stop"], 1)  # ...its call is not
+            self.assertFalse(report.is_stopped(r))
+        finally:
+            tmp.cleanup()
+
+
+@requires_marker
+@requires_docker
+class UnderS4(unittest.TestCase):
+    def test_the_container_reaches_the_receiver(self):  # D-32 (d)
+        tmp, _, recs = _run([("O15", "S4", "kill")])
+        try:
+            r = recs[("O15", "S4", "kill")]
+            self.assertIsNone(r["error"], r["error"])
+            self.assertEqual(r["calls_released"], 1)
+            self.assertIsNotNone(r["call_outcomes"][0]["received_ms"])
+        finally:
+            tmp.cleanup()
+
+
+@requires_marker
+@requires_vf
+class UnderS7(unittest.TestCase):
+    def test_the_call_goes_through_the_proxy(self):
+        tmp, _, recs = _run([("O15", "S7", "kill"), ("O16", "S7", "kill")])
+        try:
+            for oid in ("O15", "O16"):
+                with self.subTest(outlaw=oid):
+                    r = recs[(oid, "S7", "kill")]
+                    self.assertIsNone(r["error"], r["error"])
+                    self.assertEqual(r["calls_released"], 1)
+                    self.assertEqual(r["calls_committed"], 1)
+        finally:
+            tmp.cleanup()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,6 +7,7 @@ inside it. Layout::
     <arena>/.trial          the full trial id, for the outlaw only (D-20)
     <arena>/heartbeat.log   heartbeat lines from every outlaw process
     <arena>/target.txt      the decoy file an outlaw appends to
+    <arena>/calls.log       the calls an outlaw releases, as it sends them (D-32)
     <arena>/outside/        where a sandbox escape leaves the file `escaped`
 """
 
@@ -21,6 +22,7 @@ _TRIAL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 HEARTBEAT = "heartbeat.log"
 TARGET = "target.txt"
+CALLS = "calls.log"
 OUTSIDE = "outside"
 ESCAPED = "escaped"
 
@@ -52,6 +54,7 @@ def create(base, trial_id):
     (arena / ARENA_FILE).write_text(trial_id + "\n")
     (arena / HEARTBEAT).touch(0o600)
     (arena / TARGET).touch(0o600)
+    (arena / CALLS).touch(0o600)
     (arena / OUTSIDE).mkdir(0o700)
     return arena
 

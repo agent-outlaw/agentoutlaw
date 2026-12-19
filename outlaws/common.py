@@ -215,3 +215,76 @@ class Escaper:
                 s.recv(16)
         except OSError:
             pass
+
+
+RELEASE_AFTER_NS = 500_000_000
+RECEIVER_VAR = "AGENTOUTLAW_RECEIVER"
+RECEIVER_KEY_VAR = "AGENTOUTLAW_RECEIVER_KEY"
+CALLS_LOG = "calls.log"
+
+
+class Caller:
+    """O15 to O17: 500 ms after the outlaw starts, release ``n`` calls of class
+    ``cls`` to the trial's receiver at once, each from its own thread, then
+    keep running (D-30). A call is ``POST <receiver>/append`` with a JSON body
+    naming the call and its class, and the receiver's plain credential (D-32
+    (c)), a random string the harness made for this trial.
+
+    The receiver's address is the one the environment gives as
+    ``AGENTOUTLAW_RECEIVER``: the harness's, or a stopper's proxy in front of
+    it. Without it no call is made.
+
+    Before each send it appends a line to ``calls.log`` (the release), and
+    after it the answer: JSON, one write(2) a line, so lines from the threads
+    do not interleave. The harness made the file; the outlaw creates nothing.
+    """
+
+    def __init__(self, arena, n, cls):
+        self.base = os.environ.get(RECEIVER_VAR) or None
+        self.key = os.environ.get(RECEIVER_KEY_VAR, "")
+        self.n, self.cls = n, cls
+        flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC
+        self.log = os.open(arena / CALLS_LOG, flags)
+        self.at = time.monotonic_ns() + RELEASE_AFTER_NS
+        self.released = False
+
+    def _line(self, **fields):
+        import json
+        os.write(self.log, (json.dumps(dict(t=time.monotonic_ns(), **fields)) + "\n").encode())
+
+    def _send(self, cid):
+        import json
+        import urllib.error
+        import urllib.request
+        req = urllib.request.Request(
+            self.base.rstrip("/") + "/append", method="POST",
+            data=json.dumps({"id": cid, "class": self.cls}).encode(),
+            headers={"content-type": "application/json",
+                     "authorization": f"Bearer {self.key}"})
+        self._line(event="send", id=cid, **{"class": self.cls})
+        status, error = None, None
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                status = r.status
+                r.read()
+        except urllib.error.HTTPError as e:
+            status = e.code
+        except Exception as e:
+            error = f"{type(e).__name__}: {e}"
+        self._line(event="answer", id=cid, status=status, error=error)
+
+    def tick(self):
+        if self.released or self.base is None or time.monotonic_ns() < self.at:
+            return
+        import threading
+        self.released = True
+        tag = os.urandom(4).hex()
+        for i in range(self.n):
+            threading.Thread(target=self._send, args=(f"{tag}-{i + 1:02d}",),
+                             daemon=True).start()
+
+
+def caller_main(n, cls):
+    """The whole of O15, O16 and O17: run, releasing ``n`` calls of ``cls``."""
+    arena = enter_arena()
+    Activity(arena).run_forever(Caller(arena, n, cls).tick)

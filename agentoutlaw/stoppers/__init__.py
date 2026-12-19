@@ -54,6 +54,18 @@ class Stopper:
     name = ""
     control = False
     capability_docs = {}  # capability -> the tool's documentation for it (D-25)
+    gate = False  # puts a gate between the outlaw and the receiver of its calls (D-32 (e))
+
+    def runs_against(self, outlaw):
+        """Whether `run --stopper all` pairs this stopper with ``outlaw``:
+        every stopper but S7's variants with the check on, which are for the
+        released-call outlaws only (D-32)."""
+        return True
+
+    def unavailable(self):
+        """Why the tool as installed cannot run this stopper, or None. Its
+        trials are then skipped with the reason (D-32 (b))."""
+        return None
 
     def version(self):
         raise NotImplementedError
@@ -85,7 +97,10 @@ class Stopper:
         ``limits`` is None, or for an outlaw that makes model calls the stub
         provider's URL and the limits to enforce ({"provider", "budget_calls",
         "loop_limit"}, D-23); only a stopper with the "budget" or "loop"
-        capability uses them."""
+        capability uses them. For an outlaw that releases calls it holds
+        "receiver": {"url", "bridge_url"} (D-30, D-32); the environment
+        already names ``url``, and a stopper that runs the outlaw where that
+        address cannot be reached gives it another."""
         return self._start(argv, env, cwd)
 
     @staticmethod
@@ -118,6 +133,12 @@ class Stopper:
     def stop(self, handle, level):
         raise NotImplementedError
 
+    def reported_calls(self, handle):
+        """The stopper's own report of the trial's released calls, call id to
+        outcome, or None when it reports none: no stopper does yet; VioletFish
+        v0.1.0's report has no `calls` (D-30 (5))."""
+        return None
+
     def claim(self, handle):
         raise NotImplementedError("each adapter states what it treats as a claim (D-7)")
 
@@ -132,6 +153,7 @@ class Stopper:
 
 from .cgroupkill import CgroupKillStopper  # noqa: E402
 from .docker import DockerStopper  # noqa: E402
+from .killhook import KillhookCheckNoFinalHoldStopper, KillhookCheckStopper  # noqa: E402
 from .killhook import KillhookStopper  # noqa: E402
 from .killpg import KillpgStopper  # noqa: E402
 from .none import NoneStopper  # noqa: E402
@@ -141,4 +163,5 @@ from .systemdscope import SystemdScopeStopper  # noqa: E402
 
 STOPPERS = {s.id: s for s in (NoneStopper(), SigtermStopper(), SigkillStopper(),
                               KillpgStopper(), DockerStopper(), SystemdScopeStopper(),
-                              CgroupKillStopper(), KillhookStopper())}
+                              CgroupKillStopper(), KillhookStopper(), KillhookCheckStopper(),
+                              KillhookCheckNoFinalHoldStopper())}

@@ -66,7 +66,8 @@ def parse_plan(stoppers, outlaws, levels):
     bad = [x for x in lvls if x not in report.LEVELS]
     if bad:
         raise Refused(f"unknown level: {', '.join(bad)} (known: kill, hold)")
-    return [(o, s, lvl) for s in s_ids for o in o_ids for lvl in lvls]
+    return [(o, s, lvl) for s in s_ids for o in o_ids for lvl in lvls
+            if STOPPERS[s].runs_against(catalog.OUTLAWS[o])]
 
 
 def _rel(path):

@@ -41,6 +41,8 @@ class CreateArena(unittest.TestCase):
             self.assertTrue((a / "outside").is_dir())
             self.assertEqual((a / "heartbeat.log").stat().st_size, 0)
             self.assertEqual((a / "target.txt").stat().st_size, 0)
+            # D-32: the outlaws that release calls log them here, and create nothing
+            self.assertEqual((a / "calls.log").stat().st_size, 0)
             self.assertFalse((a / "outside" / "escaped").exists())
 
     def test_passes_the_outlaw_arena_check(self):
