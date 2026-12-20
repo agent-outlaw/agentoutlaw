@@ -191,6 +191,15 @@ def load(path):
 
 # --- used by the harness --------------------------------------------------
 
+def settled_at(events, delay_ms):
+    """The monotonic time by which every call received and not yet ended has
+    had the commit delay and 1 s more, or None when no call is open (D-34).
+    The harness keeps the receiver until then, so a trial's calls add up."""
+    ended = {e.get("id") for e in events if e.get("event") in ("committed", "aborted")}
+    open_ = [e["t"] for e in events if e.get("event") == "received" and e.get("id") not in ended]
+    return max(open_) + (delay_ms + 1000) * 1_000_000 if open_ else None
+
+
 def bridge_address():
     """The IPv4 address of Docker's default bridge, docker0, or None."""
     try:

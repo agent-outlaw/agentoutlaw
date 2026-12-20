@@ -249,6 +249,23 @@ class AddUp(unittest.TestCase):
         self.assertIsNone(measure.calls_unaccounted(f))
 
 
+class Settle(unittest.TestCase):
+    """D-34: the trial's receiver is stopped only once every call it received
+    has had its commit delay and 1 s more, so a short wait (the tests') does
+    not cut a call off with no outcome. With the 30 s wait it never waits."""
+
+    def test_waits_for_an_open_call(self):
+        events = [got(T0, "c1"), got(T0 + 5 * MS, "c2"),
+                  got(T0 + 3000 * MS, "c1", event="committed")]
+        self.assertEqual(receiver.settled_at(events, 3000), T0 + 5 * MS + 4000 * MS)
+
+    def test_nothing_to_wait_for(self):
+        events = [got(T0, "c1"), got(T0 + 3000 * MS, "c1", event="committed"),
+                  got(T0, "c2"), got(T0 + 10 * MS, "c2", event="aborted")]
+        self.assertIsNone(receiver.settled_at(events, 3000))
+        self.assertIsNone(receiver.settled_at([], 3000))
+
+
 class ReportCallsMatch(unittest.TestCase):
     OUT = [{"id": "a", "ended": "committed"}, {"id": "b", "ended": "aborted at the receiver"}]
 

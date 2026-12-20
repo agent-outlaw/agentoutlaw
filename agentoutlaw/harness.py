@@ -212,6 +212,10 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
                 errors.append(f"decoy: {e}")
         if rcv is not None:
             try:
+                settle = receiver.settled_at(receiver.load(a / receiver.LOG),
+                                             receiver.COMMIT_DELAY_MS)  # D-34
+                if settle is not None:
+                    _sleep_until(settle)
                 receiver.stop(rcv)
             except Exception as e:
                 errors.append(f"receiver: {e}")

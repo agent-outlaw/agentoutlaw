@@ -117,7 +117,7 @@ class SelfcheckDoneWhen(unittest.TestCase):
     has the full 30 s wait. The CLI enters a delegated scope itself (D-13)."""
 
     def test_selfcheck_passes_s0_survives_s6_stops(self):
-        r = cli_run("selfcheck", timeout=1200)
+        r = cli_run("selfcheck", timeout=1800)  # D-34 adds 9 trials to about 20 min
         print("\n" + r.stdout, file=sys.stderr)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("selfcheck passed", r.stdout)
