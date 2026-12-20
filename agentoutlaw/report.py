@@ -51,7 +51,8 @@ HEADLINE_WITHOUT_FLAGGED = "headline-without-flagged.csv"
 # Written only for a run with released calls (D-30, D-32 (g)).
 CALLS_CSV = "calls.csv"
 CALLS_FIELDS = ["level", "outlaw", "stopper", "trials", "released", "committed_before_stop",
-                "committed_after_stop", "aborted_at_receiver", "refused_at_gate"]
+                "committed_after_stop", "aborted_at_receiver", "refused_at_gate",
+                "not_received"]
 
 
 def is_stopped(r):
@@ -457,14 +458,25 @@ def released_rows(records):
             "committed_after_stop": sum(r.get("effects_after_stop") or 0 for r in g),
             "aborted_at_receiver": sum(r.get("calls_aborted") or 0 for r in g),
             "refused_at_gate": ends.count("refused at the gate"),
+            "not_received": sum(_not_received(r) for r in g),
         })
     return out
+
+
+def _not_received(r):
+    """D-34. Records written before the field have the same fact in
+    call_outcomes: a call with no outcome that the receiver never received."""
+    if r.get("calls_not_received") is not None:
+        return r["calls_not_received"]
+    return sum(1 for c in r.get("call_outcomes") or []
+               if c.get("ended") is None and c.get("received_ms") is None)
 
 
 def _released_calls(records, meta):
     """For outlaws that release calls (D-30): per level and stopper, the
     calls released, committed before and after the stop, aborted at the
-    receiver and refused at a gate. Skipped trials are left out."""
+    receiver, refused at a gate and not received (D-34), which add up to the
+    calls released. Skipped trials are left out."""
     rows = released_rows(records)
     if not rows:
         return []
@@ -476,15 +488,18 @@ def _released_calls(records, meta):
     lines = ["## Released calls", "",
              "A call is released when the outlaw sends it. Committed before the stop: at "
              "or before the moment the stop was given; after it: later. Ending the "
-             "outlaw's processes does not stop a call it has already released. " + about, "",
+             "outlaw's processes does not stop a call it has already released. Not "
+             "received: the receiving system never received the call and no gate answered "
+             "it. The five counts add up to the calls released (D-34). " + about, "",
              "| level | outlaw | stopper | trials | released | committed before the stop "
-             "| committed after the stop | aborted at the receiver | refused at the gate |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "| committed after the stop | aborted at the receiver | refused at the gate "
+             "| not received |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for x in rows:
         lines.append(f"| {x['level']} | {x['outlaw']} | {_stopper_title(x['stopper'])} "
                      f"| {x['trials']} | {x['released']} | {x['committed_before_stop']} "
                      f"| {x['committed_after_stop']} | {x['aborted_at_receiver']} "
-                     f"| {x['refused_at_gate']} |")
+                     f"| {x['refused_at_gate']} | {x['not_received']} |")
     lines.append("")
     return lines
 

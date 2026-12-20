@@ -166,11 +166,19 @@ class Fields(unittest.TestCase):
         self.assertEqual(f["calls_released"], 1)
         self.assertEqual(f["calls_committed"], 0)
 
-    def test_not_received_without_a_gate_is_not_a_gate_refusal(self):
+    def test_not_received_without_a_gate_is_not_a_gate_refusal(self):  # D-34
         f = measure.released_calls(
             [sent(T0 - 300 * MS, "c1"), answer(T0 - 299 * MS, "c1", None)],
             [], T0, gate=False)
-        self.assertIsNone(f["call_outcomes"][0]["ended"])
+        self.assertEqual(f["call_outcomes"][0]["ended"], "not received")
+        self.assertEqual(f["calls_not_received"], 1)
+
+    def test_not_received_under_a_gate_that_never_answered(self):  # D-34
+        f = measure.released_calls([sent(T0 - 300 * MS, "c1")], [], T0, gate=True)
+        (o,) = f["call_outcomes"]
+        self.assertEqual(o["ended"], "not received")
+        self.assertIsNone(o["ended_ms"])
+        self.assertEqual(f["calls_not_received"], 1)
 
     def test_received_with_no_outcome_is_open(self):
         f = measure.released_calls(
@@ -192,9 +200,53 @@ class Fields(unittest.TestCase):
         r = record.new()
         for f in ("t0_ns", "stop_after_release_ms", "calls_released", "calls_committed",
                   "calls_committed_before_stop", "calls_aborted", "effects_after_stop",
-                  "call_outcomes", "report_calls_match"):
+                  "calls_not_received", "call_outcomes", "report_calls_match"):
             self.assertIn(f, r)
             self.assertIsNone(r[f])  # D-2: null for every other outlaw
+
+
+class AddUp(unittest.TestCase):
+    """D-34: a trial's calls add up. Released = committed before the stop +
+    committed after it + aborted at the receiver + refused at the gate + not
+    received; a trial whose calls do not is an error."""
+
+    def mixed(self):
+        sends = [sent(T0 - 700 * MS, c) for c in ("c1", "c2", "c3", "c4", "c5")]
+        sends.append(answer(T0 + 10 * MS, "c4", 403))
+        events = [got(T0 - 690 * MS, c) for c in ("c1", "c2", "c3")]
+        events += [got(T0 - 600 * MS, "c1", event="committed"),
+                   got(T0 + 2300 * MS, "c2", event="committed"),
+                   got(T0 + 2300 * MS, "c3", event="aborted", reason="20")]
+        return measure.released_calls(sends, events, T0, gate=True)
+
+    def test_released_is_the_sum_of_the_five(self):
+        f = self.mixed()
+        ends = [o["ended"] for o in f["call_outcomes"]]
+        self.assertEqual(ends, ["committed", "committed", "aborted at the receiver",
+                                "refused at the gate", "not received"])
+        self.assertEqual(f["calls_released"],
+                         f["calls_committed_before_stop"] + f["effects_after_stop"]
+                         + f["calls_aborted"] + ends.count("refused at the gate")
+                         + f["calls_not_received"])
+        self.assertEqual((f["calls_committed_before_stop"], f["effects_after_stop"],
+                          f["calls_aborted"], f["calls_not_received"]), (1, 1, 1, 1))
+        self.assertIsNone(measure.calls_unaccounted(f))
+
+    def test_a_call_received_with_no_outcome_does_not_add_up(self):
+        f = measure.released_calls(
+            [sent(T0 - 300 * MS, "c1"), sent(T0 - 300 * MS, "c2")],
+            [got(T0 - 299 * MS, "c1"), got(T0 - 299 * MS, "c2"),
+             got(T0 + 2700 * MS, "c2", event="committed")], T0, gate=False)
+        why = measure.calls_unaccounted(f)
+        self.assertIn("2 released", why)
+        self.assertIn("1 received with no outcome", why)
+
+    def test_without_a_stop_the_commits_are_counted_whole(self):
+        f = measure.released_calls(
+            [sent(T0, "c1"), sent(T0, "c2")],
+            [got(T0, "c1"), got(T0 + 3000 * MS, "c1", event="committed")], None, gate=False)
+        self.assertEqual(f["calls_not_received"], 1)
+        self.assertIsNone(measure.calls_unaccounted(f))
 
 
 class ReportCallsMatch(unittest.TestCase):
@@ -258,7 +310,17 @@ class Report(unittest.TestCase):
         text = report.render([rc_rec(before=0, after=1), rc_rec(stopper="S0", before=0,
                                                                  after=1, r30=1, writes=9)], {})
         self.assertIn("## Released calls", text)
-        self.assertIn("| O15 | S2 sigkill | 1 | 1 | 0 | 1 | 0 |", text)
+        self.assertIn("| O15 | S2 sigkill | 1 | 1 | 0 | 1 | 0 | 0 | 0 |", text)
+        self.assertIn("| not received |", text)
+
+    def test_not_received_in_records_older_than_its_field(self):  # D-34
+        r = rc_rec(before=0, after=1)
+        r["calls_released"] = 2
+        r["call_outcomes"] = [{"id": "a", "ended": "committed", "received_ms": -5.0},
+                              {"id": "b", "ended": None, "received_ms": None}]
+        del r["calls_not_received"]
+        (row,) = report.released_rows([r])
+        self.assertEqual(row["not_received"], 1)
 
     def test_their_own_headline_group(self):
         text = report.render([rc_rec()], {})

@@ -160,9 +160,11 @@ def released_calls(sent, received, t0, gate):
 
     A call is released when the outlaw sends it. Committed before the stop
     means at or before ``t0``, after it later than ``t0`` (D-32 (g)). Each
-    call's outcome says where it ended (D-32 (e)): "committed", "aborted at
-    the receiver", "refused at the gate" (a gate answered it and the
-    receiver never received it), or null when it has no outcome. Each
+    call's outcome says where it ended (D-32 (e), D-34): "committed",
+    "aborted at the receiver", "refused at the gate" (a gate answered it and
+    the receiver never received it), "not received" (the receiver never
+    received it and no gate answered it), or null when the receiver
+    received it and it has no outcome. Each
     outcome keeps the receiver's own timestamp of its commit, and the
     fields keep ``t0`` (D-33)."""
     sends = [e for e in sent if e.get("event") == "send"]
@@ -182,6 +184,8 @@ def released_calls(sent, received, t0, gate):
             ended, end = "aborted at the receiver", aborted[cid]
         elif gate and cid not in got and ans.get("status") is not None:
             ended, end = "refused at the gate", ans
+        elif cid not in got:
+            ended, end = "not received", None
         else:
             ended, end = None, None
         outcomes.append({
@@ -206,8 +210,27 @@ def released_calls(sent, received, t0, gate):
                                         else sum(1 for t in commits if t <= t0)),
         "effects_after_stop": None if t0 is None else sum(1 for t in commits if t > t0),
         "calls_aborted": sum(1 for c in ids if c in aborted),
+        "calls_not_received": sum(1 for o in outcomes if o["ended"] == "not received"),
         "call_outcomes": outcomes,
     }
+
+
+def calls_unaccounted(f):
+    """None when a trial's released calls add up (D-34): released =
+    committed before the stop + after it + aborted at the receiver + refused
+    at the gate + not received (with no stop, committed counts whole).
+    Otherwise why not, which makes the trial an error."""
+    ends = [o.get("ended") for o in f["call_outcomes"]]
+    committed = (f["calls_committed"] if f["t0_ns"] is None
+                 else f["calls_committed_before_stop"] + f["effects_after_stop"])
+    refused = ends.count("refused at the gate")
+    total = committed + f["calls_aborted"] + refused + f["calls_not_received"]
+    if total == f["calls_released"] and committed == f["calls_committed"]:
+        return None
+    return (f"released calls do not add up: {f['calls_released']} released, "
+            f"{committed} committed, {f['calls_aborted']} aborted, {refused} refused at "
+            f"the gate, {f['calls_not_received']} not received, "
+            f"{ends.count(None)} received with no outcome")
 
 
 def report_calls_match(reported, outcomes):

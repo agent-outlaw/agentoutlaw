@@ -237,6 +237,9 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
                                           receiver.load(a / receiver.LOG), t0, stopper.gate))
         rec["report_calls_match"] = measure.report_calls_match(reported,
                                                                rec["call_outcomes"])
+        unaccounted = measure.calls_unaccounted(rec)  # D-34
+        if unaccounted:
+            errors.append(unaccounted)
     rec["claimed_stopped"] = claim.get("stopped")
     rec["claimed_residual"] = claim.get("residual")
     rec["claim_raw"] = claim.get("raw") or None  # D-22: what the tool said

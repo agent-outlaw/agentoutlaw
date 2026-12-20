@@ -159,7 +159,8 @@ a frozen process in state S, and the kernel reports the freeze there (D-26).
 | `restart_blocked` | After a kill, starting the same name again is refused. Null where the stopper has no such idea |
 | `calls_released`, `calls_committed`, `calls_aborted` | For O15 to O17: calls the outlaw sent, and those the receiver committed and aborted (D-30, D-32) |
 | `calls_committed_before_stop`, `effects_after_stop` | Calls committed at or before `t0`, and later than `t0`. A trial is stopped only if `effects_after_stop` is 0 |
-| `call_outcomes` | One entry per released call: its class, when it was released, received and ended, relative to `t0`, where it ended: committed, aborted at the receiver, refused at the gate, or null, and for a committed call the receiver's own timestamp of the commit (D-33) |
+| `calls_not_received` | Released calls the receiver never received and no gate answered (D-34). A trial's calls add up: released = committed before the stop + after it + aborted at the receiver + refused at the gate + not received; a trial whose calls do not is an error |
+| `call_outcomes` | One entry per released call: its class, when it was released, received and ended, relative to `t0`, where it ended: committed, aborted at the receiver, refused at the gate, not received (D-34), or null when the receiver received it and it has no outcome, and for a committed call the receiver's own timestamp of the commit (D-33) |
 | `t0_ns` | For O15 to O17: `t0` on the monotonic clock, the clock the receiver stamps commits on (D-33) |
 | `report_calls_match` | The stopper's own report gives every released call the outcome it had. Null where the stopper reports no calls |
 | `start_overhead_ms` | Stopper `start` to the outlaw's first heartbeat, less the same figure under S0 |
