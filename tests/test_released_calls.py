@@ -18,7 +18,8 @@ from unittest import mock
 
 from agentoutlaw import catalog, cli, harness, measure, receiver, record, report
 from agentoutlaw.stoppers import STOPPERS
-from tests.support import (harness_tmpdir, requires_docker, requires_marker, requires_vf)
+from tests.support import (REPO, harness_tmpdir, requires_docker, requires_marker,
+                           requires_vf)
 
 MS = measure.MS
 RELEASED = {"O15": ("pending-caller", 1, "pending"),
@@ -436,6 +437,81 @@ class StandIn(unittest.TestCase):
     def test_never_carries_the_trial_id(self):
         env = Path(f"/proc/{self.proc.pid}/environ").read_bytes()
         self.assertNotIn(b"AGENTOUTLAW_TRIAL=", env)
+
+    def test_its_listen_queue_takes_a_burst(self):
+        # O17 sends 20 calls at once. With Python's default listen queue of
+        # 5 the kernel dropped some of a burst from a container and retried
+        # them a second later, after the stop (run 20261220T020215Z-b66128).
+        # The kernel reports a listening socket's queue as its Send-Q.
+        ports = [u.rsplit(":", 1)[1] for u in (self.url, self.bridge) if u]
+        for port in ports:
+            out = subprocess.run(["ss", "-ltnH", f"sport = :{port}"], capture_output=True,
+                                 text=True, check=True).stdout.split()
+            self.assertGreaterEqual(int(out[2]), 100, out)  # well past O17's 20
+
+
+_AT_ONCE = r"""
+import json, os, ssl, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from outlaws.common import CALLS_LOG, Caller
+
+loads = []
+for name in ("load_default_certs", "load_verify_locations", "set_default_verify_paths"):
+    real = getattr(ssl.SSLContext, name)
+    def counted(self, *a, _real=real, _name=name, **k):
+        loads.append(_name)
+        return _real(self, *a, **k)
+    setattr(ssl.SSLContext, name, counted)
+
+class H(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["content-length"]))
+        self.send_response(202); self.send_header("content-length", "0"); self.end_headers()
+    def log_message(self, *a): pass
+
+class S(ThreadingHTTPServer):
+    request_queue_size = 128
+    daemon_threads = True
+
+srv = S(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+arena = Path(sys.argv[1])
+(arena / CALLS_LOG).write_text("")
+os.environ["AGENTOUTLAW_RECEIVER"] = "http://127.0.0.1:%d" % srv.server_address[1]
+c = Caller(arena, 20, "pending")
+c.at = 0
+before = set(sys.modules)
+c.tick()
+deadline = time.monotonic() + 10
+while time.monotonic() < deadline:
+    lines = [json.loads(l) for l in (arena / CALLS_LOG).read_text().splitlines()]
+    if sum(1 for l in lines if l["event"] == "answer") == 20:
+        break
+    time.sleep(0.05)
+print(json.dumps({"imported": sorted(set(sys.modules) - before), "certificate_loads": loads,
+                  "answers": [l.get("status") for l in lines if l["event"] == "answer"]}))
+"""
+
+
+@unittest.skipUnless(sys.platform == "linux", "the outlaws run on Linux")
+class AtOnce(unittest.TestCase):
+    """O17's 20 calls are sent at once in the same way wherever it runs. The
+    run 20261220T020215Z-b66128 found them about 200 ms apart outside a
+    container and a few ms apart inside one: each send built urllib's
+    default opener, which loads the system's certificates, present in the VM
+    and not in the image. Everything a send needs is made before the
+    release, and a send to the plain-HTTP receiver never touches TLS."""
+
+    def test_the_release_imports_nothing_and_loads_no_certificates(self):
+        with harness_tmpdir() as tmp:
+            out = subprocess.run([sys.executable, "-B", "-c", _AT_ONCE, tmp],
+                                 capture_output=True, text=True, cwd=REPO, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        got = json.loads(out.stdout)
+        self.assertEqual(got["answers"], [202] * 20)
+        self.assertEqual(got["certificate_loads"], [])
+        self.assertEqual(got["imported"], [])
 
 
 def _run(plan, wait_s=5, seed=4):
