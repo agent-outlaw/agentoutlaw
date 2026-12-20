@@ -1,0 +1,5 @@
+level,stopper,class,trials,released,took_effect,took_effect_rate
+kill,S0,pending,2,21,21,1.0
+kill,S0,final,1,1,1,1.0
+kill,S6,pending,2,21,21,1.0
+kill,S6,final,1,1,1,1.0

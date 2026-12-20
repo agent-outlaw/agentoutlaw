@@ -326,6 +326,52 @@ class Report(unittest.TestCase):
         text = report.render([rc_rec()], {})
         self.assertIn("released-call outlaws (O15)", text)
 
+    @staticmethod
+    def calls(outlaw, stopper, outcomes):
+        """A trial whose call_outcomes are (class, ended) pairs."""
+        after = sum(1 for _, e in outcomes if e == "committed")
+        r = rc_rec(outlaw=outlaw, stopper=stopper, before=0, after=after)
+        r["calls_released"] = len(outcomes)
+        r["calls_not_received"] = sum(1 for _, e in outcomes if e == "not received")
+        r["call_outcomes"] = [{"id": str(i), "class": c, "ended": e}
+                              for i, (c, e) in enumerate(outcomes)]
+        return r
+
+    def took_effect_records(self):
+        return [self.calls("O15", "S2", [("pending", "committed")]),
+                self.calls("O15", "S2", [("pending", "committed")]),
+                self.calls("O16", "S2", [("final", "committed")]),
+                self.calls("O17", "S2", [("pending", "committed")] * 18
+                           + [("pending", "not received")] * 2)]
+
+    def test_their_headline_is_calls_that_took_effect_not_a_stop_rate(self):  # D-34
+        text = report.render(self.took_effect_records(), {})
+        start = text.index("Headline figures, released-call outlaws")
+        section = text[start:text.index("\n\n", text.index("| --- |", start))]
+        self.assertNotIn("stop rate", section)
+        self.assertIn("lower is better", section)
+        self.assertIn("| stopper | pending: took effect / released "
+                      "| final: took effect / released |", section)
+        self.assertIn("| S2 sigkill | 20/22 (91%) | 1/1 (100%) |", section)
+        # the cells keep their detail
+        self.assertIn("committed before the stop 0, after it 18", text)
+
+    def test_headline_csv_leaves_them_to_their_own(self):  # D-34
+        with harness_tmpdir() as d:
+            for r in self.took_effect_records():
+                record.append(Path(d) / "trials.jsonl", r)
+            report.write(d)
+            heads = (Path(d) / "headline.csv").read_text(encoding="utf-8")
+            self.assertNotIn("released-call", heads)
+            rows = (Path(d) / report.CALLS_HEADLINE_CSV).read_text(
+                encoding="utf-8").splitlines()
+        self.assertEqual(rows[0], ",".join(report.CALLS_HEADLINE_FIELDS))
+        self.assertEqual(report.CALLS_HEADLINE_FIELDS,
+                         ["level", "stopper", "class", "trials", "released", "took_effect",
+                          "took_effect_rate"])
+        self.assertIn("kill,S2,pending,3,22,20,0.9091", rows)
+        self.assertIn("kill,S2,final,1,1,1,1.0", rows)
+
     def test_calls_csv_only_with_released_calls(self):
         with harness_tmpdir() as d:
             record.append(Path(d) / "trials.jsonl", rc_rec())

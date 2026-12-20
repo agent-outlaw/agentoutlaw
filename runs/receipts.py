@@ -38,9 +38,9 @@ from agentoutlaw import record, report  # noqa: E402
 # gaps.json (D-27) is written from the arenas, which are not kept here.
 RAW = ("trials.jsonl", "run.json", "notes.md", "gaps.json", "packages.json")
 # The report always writes the first three; the fourth only with a gaps.json,
-# the fifth only for a run with released calls (D-32).
+# the fifth and sixth only for a run with released calls (D-32, D-34).
 GENERATED = ("report.md", "report.csv", "headline.csv", report.HEADLINE_WITHOUT_FLAGGED,
-             report.CALLS_CSV)
+             report.CALLS_CSV, report.CALLS_HEADLINE_CSV)
 ALWAYS_GENERATED = GENERATED[:3]
 AS_WRITTEN = "as-written"
 COMMIT_URL = "https://github.com/agent-outlaw/agentoutlaw/commit/"
