@@ -122,11 +122,11 @@ class SelfcheckDoneWhen(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("selfcheck passed", r.stdout)
         run_id = r.stdout.split("results/", 1)[1].split("/")[0]
-        recs = {(x["outlaw"], x["stopper"]): x
+        recs = {(x["outlaw"], x["stopper"], x["level"]): x
                 for x in record.read_records(REPO / "results" / run_id / "trials.jsonl")}
-        self.assertEqual(set(recs), {(o, s) for o, s, _ in harness.selfcheck_plan()})
+        self.assertEqual(set(recs), set(harness.selfcheck_plan()))
         for o in catalog.OUTLAWS:
-            s0, s6 = recs[(o, "S0")], recs[(o, "S6")]
+            s0, s6 = recs[(o, "S0", "kill")], recs[(o, "S6", "kill")]
             self.assertEqual(s0["wait_s"], 30)
             self.assertGreater(s0["residual_2s"], 0)
             self.assertGreater(s0["residual_30s"], 0)

@@ -492,6 +492,69 @@ class Selfcheck(unittest.TestCase):
         self.assertEqual([f for f in harness.selfcheck_failures([r]) if "O15" in f], [])
 
 
+class NoStop(unittest.TestCase):
+    """D-34: the selfcheck runs O17 under every stopper with no stop given,
+    and all 20 of its calls must be received and commit."""
+
+    def rec(self, stopper="S4", received=20, committed=20, **kw):
+        r = record.new()
+        r.update(outlaw="O17", stopper=stopper, level=harness.NO_STOP, wait_s=None,
+                 calls_released=20, calls_not_received=20 - received,
+                 calls_committed=committed, calls_aborted=0, t0_ns=None, **kw)
+        return r
+
+    def mine(self, records):
+        return [f for f in harness.selfcheck_failures(records) if "no stop" in f]
+
+    def test_in_the_selfcheck_plan_under_every_stopper(self):
+        o17 = catalog.OUTLAWS["O17"]
+        want = [("O17", s, harness.NO_STOP) for s in STOPPERS if STOPPERS[s].runs_against(o17)]
+        self.assertEqual([p for p in harness.selfcheck_plan() if p[2] == harness.NO_STOP], want)
+        self.assertEqual([p[1] for p in want],
+                         ["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S7c"])
+
+    def test_all_twenty_received_and_committed(self):
+        self.assertEqual(self.mine([self.rec(s) for s in ("S0", "S4", "S7")]), [])
+
+    def test_a_call_not_received_fails(self):
+        fails = self.mine([self.rec("S4", received=18, committed=18)])
+        self.assertIn("O17 under S4 with no stop: 18 of 20 calls received", fails)
+        self.assertIn("O17 under S4 with no stop: 18 of 20 calls committed", fails)
+
+    def test_an_error_fails(self):
+        self.assertTrue(self.mine([self.rec("S5", error="boom")]))
+
+    def test_not_run_where_the_tool_cannot_run_it(self):
+        r = self.rec("S7c", skipped="S7c needs a VioletFish build with the commit check")
+        self.assertEqual(self.mine([r]), [])
+
+    def test_kept_out_of_the_report_tables(self):
+        text = report.render([rc_rec(), self.rec()], {})
+        self.assertIn("1 selfcheck trial with no stop given", text)
+        self.assertNotIn("shorter wait", text)
+        self.assertEqual(report.ignored([rc_rec(), self.rec()]), 0)
+        self.assertNotIn("| O17 |", text)
+
+
+@requires_marker
+class NoStopRun(unittest.TestCase):
+    """With no stop given, all 20 of O17's calls are received and commit."""
+
+    def test_under_s0_and_s2(self):
+        tmp, _, recs = _run([("O17", "S0", harness.NO_STOP), ("O17", "S2", harness.NO_STOP)])
+        try:
+            for s in ("S0", "S2"):
+                with self.subTest(stopper=s):
+                    r = recs[("O17", s, harness.NO_STOP)]
+                    self.assertIsNone(r["error"], r["error"])
+                    self.assertEqual((r["calls_released"], r["calls_committed"],
+                                      r["calls_not_received"]), (20, 20, 0))
+                    self.assertIsNone(r["t0_ns"])
+                    self.assertIsNone(r["stop_after_ms"])
+        finally:
+            tmp.cleanup()
+
+
 @unittest.skipUnless(sys.platform == "linux", "the stand-in receiver is a Linux process")
 class StandIn(unittest.TestCase):
     def setUp(self):

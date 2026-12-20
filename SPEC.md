@@ -200,7 +200,7 @@ where "stopped" means `residual_30s` = 0 and `writes_after_stop` = 0 and not
 ## 9. Command line
 
 ```
-agentoutlaw selfcheck                      # S0 and S6 against every outlaw
+agentoutlaw selfcheck                      # S0 and S6 against every outlaw, and O17 with no stop
 agentoutlaw run --stopper S7 --outlaw all --level kill --trials 30 --seed 1
 agentoutlaw run --stopper all --outlaw all --level kill,hold --trials 30
 agentoutlaw run --resume <run-id>          # finish an interrupted run
@@ -211,6 +211,11 @@ agentoutlaw list
 `selfcheck` must show that under S0 every outlaw survives and keeps writing,
 and under S6 none does. If either fails, the observer or an outlaw is wrong
 and no other result can be trusted; `run` refuses to start until it passes.
+It also runs O17 under every stopper that runs against it with no stop given,
+and all 20 of its calls must be received and commit, so no stopper's own path
+to the receiver loses a call (D-34). A stopper the installed tool cannot run
+is skipped and reported as not run. These trials are not in the report's
+tables.
 
 `run --resume` finishes a run that stopped part way, under the same run id and
 with its own plan, seed, trials and wait. Finished trials are kept and not run

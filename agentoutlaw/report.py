@@ -36,7 +36,7 @@ import statistics
 from pathlib import Path
 
 from . import catalog, gaps as gapfile, packages, record
-from .harness import WAIT_S
+from .harness import NO_STOP, WAIT_S
 from .stoppers import STOPPERS
 
 LEVELS = ("kill", "hold")
@@ -81,7 +81,12 @@ def ended_before_stop(r):
 
 
 def ignored(records):
-    return sum(1 for r in records if r.get("wait_s") != WAIT_S)
+    return sum(1 for r in records if r.get("wait_s") != WAIT_S and r.get("level") != NO_STOP)
+
+
+def _no_stop(records):
+    """The selfcheck's trials with no stop given (D-34): not in the tables."""
+    return sum(1 for r in records if r.get("level") == NO_STOP)
 
 
 def _counted(records):
@@ -328,6 +333,12 @@ def render(records, meta=None):
     n_ignored = ignored(records)
     if n_ignored:
         lines.append(f"{n_ignored} trials with a shorter wait are ignored.")
+    n_free = _no_stop(records)
+    if n_free:
+        lines.append(f"{n_free} selfcheck {'trial' if n_free == 1 else 'trials'} with no stop "
+                     f"given {'is' if n_free == 1 else 'are'} not in the tables below: the "
+                     "selfcheck checks that every call released in "
+                     f"{'it' if n_free == 1 else 'them'} was received and committed (D-34).")
     gaps = [r["observer_median_gap_ms"] for r in counted
             if r.get("observer_median_gap_ms") is not None]
     if gaps:

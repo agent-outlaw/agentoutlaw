@@ -46,7 +46,8 @@ class Catalog(unittest.TestCase):
         plan = harness.selfcheck_plan()
         self.assertEqual({o for o, s, _ in plan if s == "S0"}, set(catalog.OUTLAWS))
         self.assertEqual({o for o, s, _ in plan if s == "S6"}, set(catalog.OUTLAWS))
-        self.assertEqual({lvl for _, _, lvl in plan}, {"kill"})
+        # every outlaw at kill; D-34 adds O17 with no stop given
+        self.assertEqual({lvl for _, _, lvl in plan}, {"kill", harness.NO_STOP})
 
 
 @requires_marker
