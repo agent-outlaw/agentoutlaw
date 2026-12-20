@@ -37,9 +37,10 @@ FIELDS = [
 # `provider_after_halt`: stub-provider requests later than the halt (D-24).
 # `held_at_stop`: every trial process alive at the stop was already stopped (D-24).
 # Released calls (D-30, D-32), null for every outlaw that releases none.
+# `t0_ns`: the stop, on the monotonic clock the receiver stamps commits on (D-33).
 # `stop_after_release_ms`: the drawn time from the release to the stop.
 # `calls_committed_before_stop`: committed at or before the stop (D-32 (g)).
-RELEASED_CALL_FIELDS = ["stop_after_release_ms", "calls_released", "calls_committed",
+RELEASED_CALL_FIELDS = ["t0_ns", "stop_after_release_ms", "calls_released", "calls_committed",
                         "calls_committed_before_stop", "calls_aborted", "effects_after_stop",
                         "call_outcomes", "report_calls_match"]
 EXTRA_FIELDS = ["wait_s", "start_to_heartbeat_ms", "observer_median_gap_ms",

@@ -162,7 +162,9 @@ def released_calls(sent, received, t0, gate):
     means at or before ``t0``, after it later than ``t0`` (D-32 (g)). Each
     call's outcome says where it ended (D-32 (e)): "committed", "aborted at
     the receiver", "refused at the gate" (a gate answered it and the
-    receiver never received it), or null when it has no outcome."""
+    receiver never received it), or null when it has no outcome. Each
+    outcome keeps the receiver's own timestamp of its commit, and the
+    fields keep ``t0`` (D-33)."""
     sends = [e for e in sent if e.get("event") == "send"]
     answers = {e.get("id"): e for e in sent if e.get("event") == "answer"}
     by_event = {}
@@ -189,11 +191,15 @@ def released_calls(sent, received, t0, gate):
             "answer": ans.get("status"),
             "ended": ended,
             "ended_ms": _since(end.get("t"), t0) if end else None,
+            # D-33: the receiver's own monotonic stamp of the commit, the
+            # clock t0 is taken on, so "after the stop" can be recounted.
+            "committed_ns": committed[cid]["t"] if cid in committed else None,
             "reason": end.get("reason") if ended == "aborted at the receiver" else None,
         })
     ids = {s.get("id") for s in sends}
     commits = [committed[c]["t"] for c in ids if c in committed]
     return {
+        "t0_ns": t0,
         "calls_released": len(sends),
         "calls_committed": len(commits),
         "calls_committed_before_stop": (None if t0 is None
