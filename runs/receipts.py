@@ -3,6 +3,7 @@
     python3 runs/receipts.py add <results-root> [<results-root> ...] [--exclude RUN_ID ...]
     python3 runs/receipts.py report
     python3 runs/receipts.py index
+    python3 runs/receipts.py verify <results-root> [<results-root> ...]
 
 `add` copies each run found under the given results roots (directories such
 as ~/agentoutlaw-s7c/results) into runs/<run-id>/: its raw records as the
@@ -12,6 +13,9 @@ in several roots must have the same raw records in each. The
 receipt holds the SHA-256 of every file kept, where the run was copied from,
 and which commit's code it ran. Then it writes the report with today's report
 code and regenerates the index. `report` and `index` only regenerate.
+`verify` says, for every run under the given results roots, whether it is
+kept here with the same raw files, by hash, before a working copy is
+removed; it exits 1 unless every one is.
 
 Needs the git history of main to name commits. Writes nothing outside runs/.
 """
@@ -189,6 +193,40 @@ def add(roots, exclude=(), runs=HERE, repo=REPO):
     write_index(runs)
 
 
+def verify(roots, runs=HERE):
+    """For every run under ``roots`` (a directory with trials.jsonl, not the
+    test suite's own test-*): {"run", "copy", "status", "problems"}, where
+    status is "kept, same" when runs/ keeps it and every raw file the
+    receipt names has the same hash in the copy and the copy has no raw file
+    the receipt lacks; "kept, differs" otherwise; "not kept" when runs/ has
+    no receipt for it. Reports and as-written copies are not compared: the
+    raw records are what is kept."""
+    out = []
+    for root in roots:
+        for d in sorted(p for p in Path(root).iterdir() if (p / "trials.jsonl").is_file()):
+            if d.name.startswith("test-"):
+                continue
+            rpath = runs / d.name / "receipt.json"
+            if not rpath.is_file():
+                out.append({"run": d.name, "copy": str(d), "status": "not kept",
+                            "problems": []})
+                continue
+            files = json.loads(rpath.read_text(encoding="utf-8"))["files"]
+            problems = []
+            for name in RAW:
+                here = (d / name).is_file()
+                if name in files and not here:
+                    problems.append(f"{name}: not in this copy")
+                elif name in files and _sha(d / name) != files[name]:
+                    problems.append(f"{name}: different hash")
+                elif here and name not in files:
+                    problems.append(f"{name}: in this copy, not kept")
+            out.append({"run": d.name, "copy": str(d),
+                        "status": "kept, differs" if problems else "kept, same",
+                        "problems": problems})
+    return out
+
+
 def run_dirs(runs=HERE):
     return sorted(p for p in runs.iterdir() if (p / "receipt.json").is_file())
 
@@ -235,7 +273,7 @@ def write_index(runs=HERE):
         f.write(index_text(runs))
 
 
-def main(argv=None):
+def main(argv=None, runs=HERE):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add")
@@ -243,7 +281,18 @@ def main(argv=None):
     a.add_argument("--exclude", action="append", default=[])
     sub.add_parser("report")
     sub.add_parser("index")
+    v = sub.add_parser("verify")
+    v.add_argument("roots", nargs="+")
     args = p.parse_args(argv)
+    if args.cmd == "verify":
+        results = verify(args.roots, runs=runs)
+        for x in results:
+            extra = f" ({'; '.join(x['problems'])})" if x["problems"] else ""
+            print(f"{x['copy']}: {x['run']}: {x['status']}{extra}")
+        bad = [x for x in results if x["status"] != "kept, same"]
+        print(f"{len(results)} runs; {len(results) - len(bad)} kept with the same raw files"
+              + (f"; {len(bad)} not" if bad else ""))
+        return 1 if bad else 0
     if args.cmd == "add":
         add(args.roots, exclude=set(args.exclude))
     elif args.cmd == "report":
@@ -251,7 +300,8 @@ def main(argv=None):
         write_index()
     else:
         write_index()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

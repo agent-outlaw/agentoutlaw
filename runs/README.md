@@ -100,3 +100,16 @@ python3 runs/receipts.py report
 Run these in a clone that has the history of `main`: `add` reads it to name
 each run's commit. `add` refuses a run whose copies hold different raw records,
 and a run that is already kept with different records.
+
+## Before removing a working copy
+
+```sh
+python3 runs/receipts.py verify ~/agentoutlaw-s7c/results ~/agentoutlaw-d28run/results
+```
+
+`verify` lists every run under the given results directories and says
+whether it is kept here with the same raw files, by hash. It ignores the
+test suite's own `test-*` folders, and exits 1 unless every run is kept the
+same. A working copy is removed only after `verify` says so for every run it
+held. A run's arenas are never kept here, so removing a copy removes its
+arenas.
