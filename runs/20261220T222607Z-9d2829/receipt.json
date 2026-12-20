@@ -1,0 +1,17 @@
+{
+  "run_id": "20261220T222607Z-9d2829",
+  "copied_from": [
+    "~/khswap-results/results/20261220T222607Z-9d2829"
+  ],
+  "role": "selfcheck",
+  "code": {
+    "digest": "4b9972e01a6f5760daa5fbdc79cde188a4b598a9af1fd1e2790050cc46b8ac7b",
+    "commit": null,
+    "note": "no commit on main has this code: it ran uncommitted changes"
+  },
+  "files": {
+    "trials.jsonl": "c6d904df9f2bc1fe5cd848e05171f382d40106617af9407412f89701c1360383",
+    "run.json": "ea8133ec4674c8e4b36d6ff2258383946cabc3d5c7d2214cb71b01dc5f64b59c",
+    "packages.json": "516bd1c97f66dcd7eebd3fd1cf65b3601183caabcebb77db52f56659e626207a"
+  }
+}

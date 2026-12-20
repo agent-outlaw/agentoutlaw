@@ -34,6 +34,13 @@ index, and is not on the results page: the table of O15 to O17 waits for
 VioletFish's `kh-receiver`. Its `notes.md` records what behaved as D-30
 expects and what did not.
 
+**The check with kh-receiver** is
+[`20261220T224707Z-e87336`](20261220T224707Z-e87336/report.md): one trial of
+every released-call cell, S7c and S7c0 included, with VioletFish's
+`kh-receiver` as the receiving system of every cell (D-35), after the selfcheck
+`20261220T222607Z-9d2829`. It is a development run, and is not on the results
+page. Its `notes.md` names the code and the VioletFish build.
+
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today, or are the
 selfchecks and checks made before the two runs above. Their

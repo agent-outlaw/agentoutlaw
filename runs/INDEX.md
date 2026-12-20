@@ -51,3 +51,5 @@ column means.
 | [20261220T012134Z-f33982](20261220T012134Z-f33982/report.md) | 2026-12-20 01:21 | selfcheck | 36 | 0 | 0 | [`53216eb`](https://github.com/agent-outlaw/agentoutlaw/commit/53216eb10e340d624411b49b211407ce8926a408) |
 | [20261220T014113Z-4e99b6](20261220T014113Z-4e99b6/report.md) | 2026-12-20 01:41 | development run, cleared by selfcheck 20261220T012134Z-f33982 | 39 | 17 | 0 | [`53216eb`](https://github.com/agent-outlaw/agentoutlaw/commit/53216eb10e340d624411b49b211407ce8926a408) |
 | [20261220T020215Z-b66128](20261220T020215Z-b66128/report.md) | 2026-12-20 02:02 | development run, cleared by selfcheck 20261220T012134Z-f33982 | 195 | 85 | 0 | [`53216eb`](https://github.com/agent-outlaw/agentoutlaw/commit/53216eb10e340d624411b49b211407ce8926a408) |
+| [20261220T222607Z-9d2829](20261220T222607Z-9d2829/report.md) | 2026-12-20 22:26 | selfcheck | 46 | 0 | 0 | uncommitted (digest `4b9972e01a`) |
+| [20261220T224707Z-e87336](20261220T224707Z-e87336/report.md) | 2026-12-20 22:47 | development run, cleared by selfcheck 20261220T222607Z-9d2829 | 47 | 9 | 0 | uncommitted (digest `4b9972e01a`) |

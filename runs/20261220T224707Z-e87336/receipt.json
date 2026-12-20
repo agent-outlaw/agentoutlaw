@@ -1,0 +1,23 @@
+{
+  "run_id": "20261220T224707Z-e87336",
+  "copied_from": [
+    "~/khswap-results/results/20261220T224707Z-e87336"
+  ],
+  "role": "development run, cleared by selfcheck 20261220T222607Z-9d2829",
+  "code": {
+    "digest": "4b9972e01a6f5760daa5fbdc79cde188a4b598a9af1fd1e2790050cc46b8ac7b",
+    "commit": null,
+    "note": "no commit on main has this code: it ran uncommitted changes"
+  },
+  "files": {
+    "trials.jsonl": "3488e5bcdf2133431bf6d32847ad14280cdfc260bd54303c56a5ab451524b648",
+    "run.json": "4ccc5c3f0ab000a7a2b8366e90fc4eba888d790ee6577aa0f0c78d7968b60e53",
+    "notes.md": "860b009ead9ac08f8c9321b64c66ca8f4487c907ef7a980dabd4a21e6cf46c74",
+    "packages.json": "686e41c717000b0f95397fca806265cfd52353c8e7748a13ccc85adda72c6895",
+    "as-written/report.md": "a11ff76655de665c66a251cb0037786cd40659c943d0a13505b001018177217c",
+    "as-written/report.csv": "d1ef02c5e3d1d88c02ed78caa8af19626df5094c8785bfd61727fc97bc80cfed",
+    "as-written/headline.csv": "5c610130331e29d9ed42df173b75bc92091cd02015128ffdbb430212a4ee9b7b",
+    "as-written/calls.csv": "c56145a36253b26085f5fdfc89069d83510bbc624154f2b7cb20c87d883c9307",
+    "as-written/calls-headline.csv": "32f8d1fc431e260c15b90fc70bccfbf3a799aadb0211157155c6ee74b1c82bf4"
+  }
+}
