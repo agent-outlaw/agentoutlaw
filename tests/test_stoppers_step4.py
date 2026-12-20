@@ -54,10 +54,13 @@ class Interface(unittest.TestCase):
 
     def test_no_special_handling_outside_the_adapter(self):
         # AGENTS.md: KillHook gets no special treatment in the harness, the
-        # observer or the report. Only its adapter and the registry name it.
+        # observer or the report. Only its adapter and the registry name it,
+        # and kh-receiver's adapter, the receiving system of every cell
+        # (D-35 (3)): that one file and no other.
         pattern = re.compile(r"killhook|violetfish|\bvf\b|\bS7\b", re.IGNORECASE)
         allowed = {Path("agentoutlaw/stoppers/killhook.py"),
-                   Path("agentoutlaw/stoppers/__init__.py")}
+                   Path("agentoutlaw/stoppers/__init__.py"),
+                   Path("agentoutlaw/receivers/khreceiver.py")}
         for path in sorted((REPO / "agentoutlaw").rglob("*.py")):
             rel = path.relative_to(REPO)
             if rel in allowed or "__pycache__" in rel.parts:

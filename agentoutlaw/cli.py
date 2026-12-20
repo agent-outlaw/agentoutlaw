@@ -1,6 +1,7 @@
 """Command line (SPEC.md section 9).
 
     agentoutlaw selfcheck      S0 and S6 against every outlaw
+    agentoutlaw selfcheck --receiver <kh-receiver>   ... with kh-receiver (D-35)
     agentoutlaw run --stopper S1,S3 --outlaw all --level kill --trials 30 --seed 1
     agentoutlaw run --resume <run-id>   finish an interrupted run (D-26)
     agentoutlaw report results/<run-id>
@@ -8,7 +9,8 @@
     agentoutlaw list
 
 ``run`` refuses to start until a selfcheck has passed for this code on this
-host (D-14). S6 needs a cgroup delegated to the user; where the command is
+host (D-14), with the same receiving system (D-35): the stand-in, or the
+program ``--receiver`` names. S6 needs a cgroup delegated to the user; where the command is
 not in one, ``selfcheck`` and ``run`` enter a systemd user scope with
 ``Delegate=yes`` and run again there (D-13).
 """
@@ -20,7 +22,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import __version__, catalog, cgroup, gaps, harness, record, report
+from . import __version__, catalog, cgroup, gaps, harness, receivers, record, report
 from .safety import SafetyError, require_disposable
 from .stoppers import STOPPERS
 
@@ -113,23 +115,34 @@ def _progress(m):
     print("  " + m, flush=True)
 
 
+def _receiver(args):
+    """The receiving system ``--receiver`` names: the stand-in without it."""
+    try:
+        return receivers.get(args.receiver)
+    except ValueError as e:
+        raise Refused(str(e)) from None
+
+
 def cmd_selfcheck(args, argv):
     require_disposable()
     _ensure_delegated_cgroup(argv)
+    rcv = _receiver(args)
     plan = harness.selfcheck_plan()
     free = [p[1] for p in plan if p[2] == harness.NO_STOP]
     print(f"agentoutlaw {__version__} selfcheck: "
           f"{' and '.join(harness.SELFCHECK_STOPPERS)} against {', '.join(catalog.OUTLAWS)}; "
           f"{harness.NO_STOP_OUTLAW} with no stop under {', '.join(free)}; "
-          f"seed {args.seed}, wait {harness.WAIT_S} s", flush=True)
-    run_dir = harness.run(plan, trials=1, seed=args.seed, progress=_progress, skips=False)
+          f"receiving system {rcv.name}; seed {args.seed}, wait {harness.WAIT_S} s", flush=True)
+    run_dir = harness.run(plan, trials=1, seed=args.seed, progress=_progress, skips=False,
+                          receiver_=rcv)
     records = record.read_records(run_dir / "trials.jsonl")
     print()
     print(_table(records))
     print()
     print(f"records: {_rel(run_dir / 'trials.jsonl')}")
     failures = harness.selfcheck_failures(records)
-    harness.record_selfcheck(harness.RESULTS, run_dir.name, passed=not failures)
+    harness.record_selfcheck(harness.RESULTS, run_dir.name, passed=not failures,
+                             receiver_=rcv.describe())
     if failures:
         print("selfcheck FAILED; no other result can be trusted, and `run` refuses:")
         for f in failures:
@@ -149,7 +162,7 @@ PLAN_OPTIONS = {"stopper": None, "outlaw": "all", "level": "kill", "trials": 30,
 
 
 def cmd_run(args, argv):
-    given = [f"--{k}" for k in PLAN_OPTIONS if getattr(args, k) is not None]
+    given = [f"--{k}" for k in (*PLAN_OPTIONS, "receiver") if getattr(args, k) is not None]
     if args.resume:
         if given:
             raise Refused(f"--resume takes the plan from the run's run.json; "
@@ -164,7 +177,8 @@ def cmd_run(args, argv):
     if args.trials < 1:
         raise Refused("--trials must be at least 1")
     require_disposable()
-    gate = harness.selfcheck_gate(harness.RESULTS)
+    rcv = _receiver(args)
+    gate = harness.selfcheck_gate(harness.RESULTS, receiver_=rcv.describe())
     if gate:
         raise Refused(f"run refuses to start: {gate} (SPEC.md section 9)")
     if any(s == "S6" for _, s, _ in plan):
@@ -174,9 +188,9 @@ def cmd_run(args, argv):
     print(f"agentoutlaw {__version__} run: {', '.join(stoppers)} against "
           f"{len({o for o, _, _ in plan})} outlaws, level {args.level}, "
           f"{args.trials} trials each, seed {args.seed}, wait {harness.WAIT_S} s; "
-          f"relies on selfcheck {sc['run_id']}", flush=True)
+          f"receiving system {rcv.name}; relies on selfcheck {sc['run_id']}", flush=True)
     run_dir = harness.run(plan, trials=args.trials, seed=args.seed, progress=_progress,
-                          selfcheck=sc)
+                          selfcheck=sc, receiver_=rcv)
     records = record.read_records(run_dir / "trials.jsonl")
     errors = sum(1 for r in records if r.get("error"))
     print(f"records: {_rel(run_dir / 'trials.jsonl')}  ({len(records)} trials, {errors} with errors)")
@@ -190,10 +204,10 @@ def _resume(args, argv):
     run_dir = harness.RESULTS / args.resume
     if "/" in args.resume or args.resume in (".", "..") or not (run_dir / "run.json").is_file():
         raise Refused(f"no run {args.resume!r} in {_rel(harness.RESULTS)}")
-    gate = harness.selfcheck_gate(harness.RESULTS)
+    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    gate = harness.selfcheck_gate(harness.RESULTS, receiver_=meta.get("receiver"))
     if gate:
         raise Refused(f"run refuses to start: {gate} (SPEC.md section 9)")
-    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     if any(s == "S6" for _, s, _ in meta["plan"]):
         _ensure_delegated_cgroup(argv)
     print(f"agentoutlaw {__version__} run: resuming {args.resume}", flush=True)
@@ -244,6 +258,9 @@ def main(argv=None):
     sub.add_parser("list", help="list outlaws and stoppers").set_defaults(fn=cmd_list)
     sc = sub.add_parser("selfcheck", help="check the observer and outlaws: S0 and S6")
     sc.add_argument("--seed", type=int, default=1)
+    sc.add_argument("--receiver", metavar="PROGRAM",
+                    help="kh-receiver, by path or name on PATH, as the receiving system "
+                         "(D-35); the stand-in without it")
     sc.set_defaults(fn=cmd_selfcheck)
     rn = sub.add_parser("run", help="run trials (needs a passed selfcheck)")
     rn.add_argument("--stopper", help="'all' or ids, comma-separated")
@@ -251,6 +268,9 @@ def main(argv=None):
     rn.add_argument("--level", help="kill (the default), hold, or kill,hold")
     rn.add_argument("--trials", type=int, help="trials per cell (default 30)")
     rn.add_argument("--seed", type=int, help="default 1")
+    rn.add_argument("--receiver", metavar="PROGRAM",
+                    help="kh-receiver, by path or name on PATH, as the receiving system of "
+                         "every cell (D-35); the stand-in without it")
     rn.add_argument("--resume", metavar="RUN_ID",
                     help="finish an interrupted run under its own id, with its own plan")
     rn.set_defaults(fn=cmd_run)

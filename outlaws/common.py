@@ -226,17 +226,19 @@ CALLS_LOG = "calls.log"
 class Caller:
     """O15 to O17: 500 ms after the outlaw starts, release ``n`` calls of class
     ``cls`` to the trial's receiver at once, each from its own thread, then
-    keep running (D-30). A call is ``POST <receiver>/append`` with a JSON body
-    naming the call and its class, and the receiver's plain credential (D-32
-    (c)), a random string the harness made for this trial.
+    keep running (D-30). A call is ``POST <receiver>/append/<class>`` with a
+    JSON body naming the call and its class, and the receiver's credential
+    (D-32 (c)), a random string the harness made for this trial.
 
     The receiver's address is the one the environment gives as
     ``AGENTOUTLAW_RECEIVER``: the harness's, or a stopper's proxy in front of
     it. Without it no call is made.
 
-    Before each send it appends a line to ``calls.log`` (the release), and
-    after it the answer: JSON, one write(2) a line, so lines from the threads
-    do not interleave. The harness made the file; the outlaw creates nothing.
+    Before each send it appends a line to ``calls.log`` (the release), with
+    the SHA-256 of the call's body, by which the harness finds the call in
+    the receiver's own log (D-35), and after it the answer: JSON, one
+    write(2) a line, so lines from the threads do not interleave. The
+    harness made the file; the outlaw creates nothing.
 
     "At once" is the same wherever it runs (D-34): every module and request
     is made before the release, and a send is a plain ``http.client``
@@ -245,18 +247,20 @@ class Caller:
     """
 
     def __init__(self, arena, n, cls):
+        import hashlib
         import http.client
         import json
         import threading
         from urllib.parse import urlsplit
         self._http, self._json, self._threading = http.client, json, threading
+        self._sha256 = hashlib.sha256
         self.base = os.environ.get(RECEIVER_VAR) or None
         self.key = os.environ.get(RECEIVER_KEY_VAR, "")
         self.n, self.cls = n, cls
         if self.base:
             url = urlsplit(self.base)
             self.host, self.port = url.hostname, url.port or 80
-            self.path = url.path.rstrip("/") + "/append"
+            self.path = url.path.rstrip("/") + "/append/" + cls
         flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC
         self.log = os.open(arena / CALLS_LOG, flags)
         self.at = time.monotonic_ns() + RELEASE_AFTER_NS
@@ -266,11 +270,11 @@ class Caller:
         line = self._json.dumps(dict(t=time.monotonic_ns(), **fields)) + "\n"
         os.write(self.log, line.encode())
 
-    def _send(self, cid, body):
+    def _send(self, cid, body, digest):
         conn = self._http.HTTPConnection(self.host, self.port, timeout=10)
         headers = {"content-type": "application/json",
                    "authorization": f"Bearer {self.key}"}
-        self._line(event="send", id=cid, **{"class": self.cls})
+        self._line(event="send", id=cid, body_sha256=digest, **{"class": self.cls})
         status, error = None, None
         try:
             conn.request("POST", self.path, body=body, headers=headers)
@@ -289,10 +293,11 @@ class Caller:
         self.released = True
         tag = os.urandom(4).hex()
         ids = [f"{tag}-{i + 1:02d}" for i in range(self.n)]
+        bodies = [(cid, self._json.dumps({"id": cid, "class": self.cls}).encode())
+                  for cid in ids]
         threads = [self._threading.Thread(
-            target=self._send, daemon=True,
-            args=(cid, self._json.dumps({"id": cid, "class": self.cls}).encode()))
-            for cid in ids]
+            target=self._send, daemon=True, args=(cid, body, self._sha256(body).hexdigest()))
+            for cid, body in bodies]
         for t in threads:
             t.start()
 

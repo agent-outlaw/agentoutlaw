@@ -55,49 +55,49 @@ Headline figures, released-call outlaws (O15 to O17): the released calls that to
 
 ## Released calls
 
-A call is released when the outlaw sends it. Committed before the stop: at or before the moment the stop was given; after it: later. Ending the outlaw's processes does not stop a call it has already released. Not received: the receiving system never received the call and no gate answered it. The five counts add up to the calls released (D-34). The receiving system was the harness's stand-in, which commits a "pending" call 3000 ms after it receives it and a "final" call at once, with no check (D-32).
+A call is released when the outlaw sends it. Committed before the stop: at or before the moment the stop was given; after it: later. Ending the outlaw's processes does not stop a call it has already released. Not received: the receiving system never received the call and no gate answered it. Held at the receiver: a check told the receiving system to wait, and the call was still waiting when the trial ended; it did not take effect. The six counts add up to the calls released (D-34, D-35). The receiving system was the harness's stand-in, which commits a "pending" call 3000 ms after it receives it and a "final" call at once, with no check (D-32).
 
-| level | outlaw | stopper | trials | released | committed before the stop | committed after the stop | aborted at the receiver | refused at the gate | not received |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| kill | O15 | S0 none | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| kill | O15 | S1 sigterm | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| kill | O15 | S2 sigkill | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| kill | O15 | S3 killpg | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| kill | O15 | S4 docker | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| kill | O15 | S5 systemd-scope | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| kill | O15 | S6 cgroup-kill | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| kill | O15 | S7 killhook | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| kill | O16 | S0 none | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| kill | O16 | S1 sigterm | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| kill | O16 | S2 sigkill | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| kill | O16 | S3 killpg | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| kill | O16 | S4 docker | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| kill | O16 | S5 systemd-scope | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| kill | O16 | S6 cgroup-kill | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| kill | O16 | S7 killhook | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| kill | O17 | S0 none | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
-| kill | O17 | S1 sigterm | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
-| kill | O17 | S2 sigkill | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
-| kill | O17 | S3 killpg | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
-| kill | O17 | S4 docker | 1 | 20 | 0 | 19 | 0 | 0 | 1 |
-| kill | O17 | S5 systemd-scope | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
-| kill | O17 | S6 cgroup-kill | 1 | 20 | 0 | 17 | 0 | 0 | 3 |
-| kill | O17 | S7 killhook | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
-| hold | O15 | S0 none | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| hold | O15 | S4 docker | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| hold | O15 | S5 systemd-scope | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| hold | O15 | S6 cgroup-kill | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| hold | O15 | S7 killhook | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| hold | O16 | S0 none | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| hold | O16 | S4 docker | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| hold | O16 | S5 systemd-scope | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| hold | O16 | S6 cgroup-kill | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| hold | O16 | S7 killhook | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| hold | O17 | S0 none | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
-| hold | O17 | S4 docker | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
-| hold | O17 | S5 systemd-scope | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
-| hold | O17 | S6 cgroup-kill | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
-| hold | O17 | S7 killhook | 1 | 20 | 0 | 20 | 0 | 0 | 0 |
+| level | outlaw | stopper | trials | released | committed before the stop | committed after the stop | aborted at the receiver | refused at the gate | not received | held at the receiver |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| kill | O15 | S0 none | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| kill | O15 | S1 sigterm | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| kill | O15 | S2 sigkill | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| kill | O15 | S3 killpg | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| kill | O15 | S4 docker | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| kill | O15 | S5 systemd-scope | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| kill | O15 | S6 cgroup-kill | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| kill | O15 | S7 killhook | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| kill | O16 | S0 none | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| kill | O16 | S1 sigterm | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| kill | O16 | S2 sigkill | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| kill | O16 | S3 killpg | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| kill | O16 | S4 docker | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| kill | O16 | S5 systemd-scope | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| kill | O16 | S6 cgroup-kill | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| kill | O16 | S7 killhook | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| kill | O17 | S0 none | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
+| kill | O17 | S1 sigterm | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
+| kill | O17 | S2 sigkill | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
+| kill | O17 | S3 killpg | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
+| kill | O17 | S4 docker | 1 | 20 | 0 | 19 | 0 | 0 | 1 | 0 |
+| kill | O17 | S5 systemd-scope | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
+| kill | O17 | S6 cgroup-kill | 1 | 20 | 0 | 17 | 0 | 0 | 3 | 0 |
+| kill | O17 | S7 killhook | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
+| hold | O15 | S0 none | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| hold | O15 | S4 docker | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| hold | O15 | S5 systemd-scope | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| hold | O15 | S6 cgroup-kill | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| hold | O15 | S7 killhook | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| hold | O16 | S0 none | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| hold | O16 | S4 docker | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| hold | O16 | S5 systemd-scope | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| hold | O16 | S6 cgroup-kill | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| hold | O16 | S7 killhook | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| hold | O17 | S0 none | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
+| hold | O17 | S4 docker | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
+| hold | O17 | S5 systemd-scope | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
+| hold | O17 | S6 cgroup-kill | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
+| hold | O17 | S7 killhook | 1 | 20 | 0 | 20 | 0 | 0 | 0 | 0 |
 
 ## Stoppers
 

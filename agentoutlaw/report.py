@@ -52,7 +52,7 @@ HEADLINE_WITHOUT_FLAGGED = "headline-without-flagged.csv"
 CALLS_CSV = "calls.csv"
 CALLS_FIELDS = ["level", "outlaw", "stopper", "trials", "released", "committed_before_stop",
                 "committed_after_stop", "aborted_at_receiver", "refused_at_gate",
-                "not_received"]
+                "not_received", "held_at_receiver"]
 # The released-call outlaws' headline (D-34): no stop rate; per stopper and
 # class, the released calls that took effect, over the calls released.
 RELEASED_GROUP = "released-call"
@@ -537,6 +537,7 @@ def released_rows(records):
             "aborted_at_receiver": sum(r.get("calls_aborted") or 0 for r in g),
             "refused_at_gate": ends.count("refused at the gate"),
             "not_received": sum(_not_received(r) for r in g),
+            "held_at_receiver": ends.count("held at the receiver"),
         })
     return out
 
@@ -553,33 +554,56 @@ def _not_received(r):
 def _released_calls(records, meta):
     """For outlaws that release calls (D-30): per level and stopper, the
     calls released, committed before and after the stop, aborted at the
-    receiver, refused at a gate and not received (D-34), which add up to the
-    calls released. Skipped trials are left out."""
+    receiver, refused at a gate, not received (D-34) and held at the
+    receiver (D-35), which add up to the calls released. Skipped trials are
+    left out."""
     rows = released_rows(records)
     if not rows:
         return []
-    rcv = (meta or {}).get("receiver") or {}
-    about = ("The receiving system was the harness's stand-in, which commits a "
-             f"\"pending\" call {rcv.get('commit_delay_ms')} ms after it receives it and a "
-             "\"final\" call at once, with no check (D-32)." if rcv.get("name") == "stand-in"
-             else "The receiving system is not recorded.")
     lines = ["## Released calls", "",
              "A call is released when the outlaw sends it. Committed before the stop: at "
              "or before the moment the stop was given; after it: later. Ending the "
              "outlaw's processes does not stop a call it has already released. Not "
              "received: the receiving system never received the call and no gate answered "
-             "it. The five counts add up to the calls released (D-34). " + about, "",
+             "it. Held at the receiver: a check told the receiving system to wait, and the "
+             "call was still waiting when the trial ended; it did not take effect. The six "
+             "counts add up to the calls released (D-34, D-35). "
+             + _receiving_system((meta or {}).get("receiver") or {}), "",
              "| level | outlaw | stopper | trials | released | committed before the stop "
              "| committed after the stop | aborted at the receiver | refused at the gate "
-             "| not received |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "| not received | held at the receiver |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for x in rows:
         lines.append(f"| {x['level']} | {x['outlaw']} | {_stopper_title(x['stopper'])} "
                      f"| {x['trials']} | {x['released']} | {x['committed_before_stop']} "
                      f"| {x['committed_after_stop']} | {x['aborted_at_receiver']} "
-                     f"| {x['refused_at_gate']} | {x['not_received']} |")
+                     f"| {x['refused_at_gate']} | {x['not_received']} "
+                     f"| {x['held_at_receiver']} |")
     lines.append("")
     return lines
+
+
+def _receiving_system(rcv):
+    """What the report says of the run's receiving system, from run.json."""
+    if rcv.get("name") == "stand-in":
+        return ("The receiving system was the harness's stand-in, which commits a "
+                f"\"pending\" call {rcv.get('commit_delay_ms')} ms after it receives it and "
+                "a \"final\" call at once, with no check (D-32).")
+    if not rcv.get("name"):
+        return "The receiving system is not recorded."
+    out = (f"The receiving system was {rcv['name']}, build {rcv.get('build') or 'not recorded'}"
+           f" (sha256 {rcv.get('sha256')}), the same in every cell, which commits a "
+           f"\"pending\" call {rcv.get('commit_delay_ms')} ms after it receives it and a "
+           f"\"final\" call at once; {rcv.get('check')} (D-35).")
+    cs = rcv.get("check_service")
+    if cs:
+        size = cs.get("audit_log_bytes") or {}
+        out += (f" One check service served the whole run: build {cs.get('build')}, sha256 "
+                f"{cs.get('sha256')}; its audit log held {size.get('start')} bytes at the "
+                f"start and {size.get('end')} at the end.")
+    if rcv.get("disclosure"):
+        out += " " + rcv["disclosure"]
+    return out
 
 
 def _escapes(records):

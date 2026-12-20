@@ -6,8 +6,11 @@ carrying the trial id. It stands in for the receiving system that a later
 step swaps in (D-32 (a)), and does what D-32 (c) asks of that system's plain
 credential: it needs no call token and makes no check.
 
-Its one action is ``POST /append`` with a JSON body ``{"id", "class"}`` and
-the trial's plain credential as ``authorization: Bearer <credential>``. It
+Its one action is ``POST /append/<class>`` (or ``POST /append``) with a
+JSON body ``{"id", "class"}`` and the trial's plain credential as
+``authorization: Bearer <credential>``. A path naming another class than the
+body's is refused with 400, one naming no class it knows with 404, as the
+receiving system that replaces it reads the class from the path (D-35). It
 appends one line, ``<monotonic ns> <id> <class>``, to ``effects.log`` in the
 trial's arena: a "final" call at once, a "pending" call after its commit
 delay, 3 s by default, the receiving system's own default (D-30 (2)). It
@@ -83,8 +86,9 @@ class Receiver:
             self.effects.flush()
         self.event("committed", cid, cls)
 
-    def call(self, credential, body):
-        """The status to answer a call with."""
+    def call(self, credential, body, path_class=None):
+        """The status to answer a call with. ``path_class``: the class the
+        path names, or None for ``/append``."""
         if credential != f"Bearer {self.key}":
             self.event("refused", reason="credential")
             return 401
@@ -94,7 +98,7 @@ class Receiver:
         except (ValueError, KeyError, TypeError):
             self.event("refused", reason="body")
             return 400
-        if cls not in CLASSES:
+        if cls not in CLASSES or (path_class is not None and cls != path_class):
             self.event("refused", cid, reason="class")
             return 400
         with self.lock:
@@ -131,10 +135,12 @@ def make_handler(rcv):
         def do_POST(self):
             n = int(self.headers.get("content-length") or 0)
             body = self.rfile.read(n) if n else b""
-            if self.path.split("?", 1)[0] != "/append":
+            path = self.path.split("?", 1)[0]
+            cls = path[len("/append/"):] if path.startswith("/append/") else None
+            if path != "/append" and cls not in CLASSES:
                 status = 404
             else:
-                status = rcv.call(self.headers.get("authorization"), body)
+                status = rcv.call(self.headers.get("authorization"), body, cls)
             out = json.dumps({"status": status}).encode()
             self.send_response(status)
             self.send_header("content-type", "application/json")

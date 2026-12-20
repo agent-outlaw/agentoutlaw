@@ -47,7 +47,8 @@ class Fields(unittest.TestCase):
             # D-30, D-32: released calls
             "t0_ns", "stop_after_release_ms", "calls_released", "calls_committed",
             "calls_committed_before_stop", "calls_aborted", "effects_after_stop",
-            "calls_not_received", "call_outcomes", "report_calls_match",  # D-34
+            "calls_not_received", "calls_held",  # D-34, D-35
+            "call_outcomes", "report_calls_match",
         ])
         self.assertIsNone(record.new()["provider_after_halt"])  # D-24
         self.assertIsNone(record.new()["held_at_stop"])
