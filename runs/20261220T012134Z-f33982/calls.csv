@@ -1,7 +1,7 @@
-level,outlaw,stopper,trials,released,committed_before_stop,committed_after_stop,aborted_at_receiver,refused_at_gate
-kill,O15,S0,1,1,0,1,0,0
-kill,O15,S6,1,1,0,1,0,0
-kill,O16,S0,1,1,1,0,0,0
-kill,O16,S6,1,1,1,0,0,0
-kill,O17,S0,1,20,0,20,0,0
-kill,O17,S6,1,20,0,20,0,0
+level,outlaw,stopper,trials,released,committed_before_stop,committed_after_stop,aborted_at_receiver,refused_at_gate,not_received
+kill,O15,S0,1,1,0,1,0,0,0
+kill,O15,S6,1,1,0,1,0,0,0
+kill,O16,S0,1,1,1,0,0,0,0
+kill,O16,S6,1,1,1,0,0,0,0
+kill,O17,S0,1,20,0,20,0,0,0
+kill,O17,S6,1,20,0,20,0,0,0

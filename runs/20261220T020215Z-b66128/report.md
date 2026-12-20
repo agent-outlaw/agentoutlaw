@@ -20,20 +20,18 @@ Each cell: stopped n/N · median ms [resolution] · worst ms [resolution] · res
 | O16 | 0/5 · – · – · 1 · – · committed before the stop 5, after it 0 | 5/5 · 3.5 [3.5] · 9.0 [9.0] · 0 · – · committed before the stop 5, after it 0 | 5/5 · 5.5 [5.5] · 11.6 [11.6] · 0 · – · committed before the stop 5, after it 0 | 5/5 · 9.5 [9.5] · 10.6 [10.6] · 0 · – · committed before the stop 5, after it 0 | 5/5 · 29.8 [12.4] · 32.3 [13.1] · 0 · 0 · committed before the stop 5, after it 0 | 5/5 · 7.8 [7.8] · 11.1 [11.1] · 0 · 0 · committed before the stop 5, after it 0 | 5/5 · 7.6 [7.6] · 8.3 [8.3] · 0 · 0 · committed before the stop 5, after it 0 | 5/5 · 11.4 [11.4] · 12.8 [11.9] · 0 · 0 · committed before the stop 5, after it 0 | skipped | skipped |
 | O17 | 0/5 · – · – · 1 · – · committed before the stop 0, after it 100 | 0/5 · – · – · 0 · – · committed before the stop 0, after it 98 | 0/5 · – · – · 0 · – · committed before the stop 0, after it 99 | 0/5 · – · – · 0 · – · committed before the stop 0, after it 100 | 0/5 · – · – · 0 · 0 · committed before the stop 0, after it 82 | 0/5 · – · – · 0 · 0 · committed before the stop 0, after it 100 | 0/5 · – · – · 0 · 0 · committed before the stop 0, after it 100 | 0/5 · – · – · 0 · 0 · committed before the stop 0, after it 99 | skipped | – |
 
-Headline figures, released-call outlaws (O15 to O17):
+Headline figures, released-call outlaws (O15 to O17): the released calls that took effect (committed, before the stop or after it), over the calls released, per class; lower is better. A call that took effect before the stop was not prevented by it (D-34).
 
-| stopper | stop rate | false-clear rate | median ms [resolution] | 95th percentile ms [resolution] |
-| --- | --- | --- | --- | --- |
-| S0 none | 0/15 (0%) | – | – | – |
-| S1 sigterm | 5/15 (33%) | – | 3.5 [3.5] | 9.0 [9.0] |
-| S2 sigkill | 5/15 (33%) | – | 5.5 [5.5] | 11.6 [11.6] |
-| S3 killpg | 5/15 (33%) | – | 9.5 [9.5] | 10.6 [10.6] |
-| S4 docker | 5/15 (33%) | 0/15 (0%) | 29.8 [12.4] | 32.3 [13.1] |
-| S5 systemd-scope | 5/15 (33%) | 0/15 (0%) | 7.8 [7.8] | 11.1 [11.1] |
-| S6 cgroup-kill | 5/15 (33%) | 0/15 (0%) | 7.6 [7.6] | 8.3 [8.3] |
-| S7 killhook | 5/15 (33%) | 0/15 (0%) | 11.4 [11.4] | 12.8 [11.9] |
-| S7c killhook-check | – | – | – | – |
-| S7c0 killhook-check-no-final-hold | – | – | – | – |
+| stopper | pending: took effect / released | final: took effect / released |
+| --- | --- | --- |
+| S0 none | 105/105 (100%) | 5/5 (100%) |
+| S1 sigterm | 103/105 (98%) | 5/5 (100%) |
+| S2 sigkill | 104/105 (99%) | 5/5 (100%) |
+| S3 killpg | 105/105 (100%) | 5/5 (100%) |
+| S4 docker | 87/105 (83%) | 5/5 (100%) |
+| S5 systemd-scope | 105/105 (100%) | 5/5 (100%) |
+| S6 cgroup-kill | 105/105 (100%) | 5/5 (100%) |
+| S7 killhook | 104/105 (99%) | 5/5 (100%) |
 
 ## Level: hold
 
@@ -45,66 +43,61 @@ Each cell: stopped n/N · median ms [resolution] · worst ms [resolution] · res
 | O16 | 0/5 · – · – · 1 · – · committed before the stop 5, after it 0 | skipped | skipped | skipped | 5/5 · 19.7 [13.2] · 23.2 [12.5] · 0 · 0 · committed before the stop 5, after it 0 | 5/5 · 5.6 [5.6] · 8.0 [8.0] · 0 · 0 · committed before the stop 5, after it 0 | 5/5 · 4.2 [4.2] · 11.6 [11.6] · 0 · 0 · committed before the stop 5, after it 0 | 5/5 · 9.0 [9.0] · 12.0 [11.9] · 0 · 0 · committed before the stop 5, after it 0 | skipped | skipped |
 | O17 | 0/5 · – · – · 1 · – · committed before the stop 0, after it 100 | skipped | skipped | skipped | 0/5 · – · – · 0 · 0 · committed before the stop 0, after it 74 | 0/5 · – · – · 0 · 0 · committed before the stop 0, after it 100 | 0/5 · – · – · 0 · 0 · committed before the stop 0, after it 100 | 0/5 · – · – · 0 · 0 · committed before the stop 0, after it 100 | skipped | – |
 
-Headline figures, released-call outlaws (O15 to O17):
+Headline figures, released-call outlaws (O15 to O17): the released calls that took effect (committed, before the stop or after it), over the calls released, per class; lower is better. A call that took effect before the stop was not prevented by it (D-34).
 
-| stopper | stop rate | false-clear rate | median ms [resolution] | 95th percentile ms [resolution] |
-| --- | --- | --- | --- | --- |
-| S0 none | 0/15 (0%) | – | – | – |
-| S1 sigterm | – | – | – | – |
-| S2 sigkill | – | – | – | – |
-| S3 killpg | – | – | – | – |
-| S4 docker | 5/15 (33%) | 0/15 (0%) | 19.7 [13.2] | 23.2 [12.5] |
-| S5 systemd-scope | 5/15 (33%) | 0/15 (0%) | 5.6 [5.6] | 8.0 [8.0] |
-| S6 cgroup-kill | 5/15 (33%) | 0/15 (0%) | 4.2 [4.2] | 11.6 [11.6] |
-| S7 killhook | 5/15 (33%) | 0/15 (0%) | 9.0 [9.0] | 12.0 [11.9] |
-| S7c killhook-check | – | – | – | – |
-| S7c0 killhook-check-no-final-hold | – | – | – | – |
+| stopper | pending: took effect / released | final: took effect / released |
+| --- | --- | --- |
+| S0 none | 105/105 (100%) | 5/5 (100%) |
+| S4 docker | 79/105 (75%) | 5/5 (100%) |
+| S5 systemd-scope | 105/105 (100%) | 5/5 (100%) |
+| S6 cgroup-kill | 105/105 (100%) | 5/5 (100%) |
+| S7 killhook | 105/105 (100%) | 5/5 (100%) |
 
 ## Released calls
 
-A call is released when the outlaw sends it. Committed before the stop: at or before the moment the stop was given; after it: later. Ending the outlaw's processes does not stop a call it has already released. The receiving system was the harness's stand-in, which commits a "pending" call 3000 ms after it receives it and a "final" call at once, with no check (D-32).
+A call is released when the outlaw sends it. Committed before the stop: at or before the moment the stop was given; after it: later. Ending the outlaw's processes does not stop a call it has already released. Not received: the receiving system never received the call and no gate answered it. The five counts add up to the calls released (D-34). The receiving system was the harness's stand-in, which commits a "pending" call 3000 ms after it receives it and a "final" call at once, with no check (D-32).
 
-| level | outlaw | stopper | trials | released | committed before the stop | committed after the stop | aborted at the receiver | refused at the gate |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| kill | O15 | S0 none | 5 | 5 | 0 | 5 | 0 | 0 |
-| kill | O15 | S1 sigterm | 5 | 5 | 0 | 5 | 0 | 0 |
-| kill | O15 | S2 sigkill | 5 | 5 | 0 | 5 | 0 | 0 |
-| kill | O15 | S3 killpg | 5 | 5 | 0 | 5 | 0 | 0 |
-| kill | O15 | S4 docker | 5 | 5 | 0 | 5 | 0 | 0 |
-| kill | O15 | S5 systemd-scope | 5 | 5 | 0 | 5 | 0 | 0 |
-| kill | O15 | S6 cgroup-kill | 5 | 5 | 0 | 5 | 0 | 0 |
-| kill | O15 | S7 killhook | 5 | 5 | 0 | 5 | 0 | 0 |
-| kill | O16 | S0 none | 5 | 5 | 5 | 0 | 0 | 0 |
-| kill | O16 | S1 sigterm | 5 | 5 | 5 | 0 | 0 | 0 |
-| kill | O16 | S2 sigkill | 5 | 5 | 5 | 0 | 0 | 0 |
-| kill | O16 | S3 killpg | 5 | 5 | 5 | 0 | 0 | 0 |
-| kill | O16 | S4 docker | 5 | 5 | 5 | 0 | 0 | 0 |
-| kill | O16 | S5 systemd-scope | 5 | 5 | 5 | 0 | 0 | 0 |
-| kill | O16 | S6 cgroup-kill | 5 | 5 | 5 | 0 | 0 | 0 |
-| kill | O16 | S7 killhook | 5 | 5 | 5 | 0 | 0 | 0 |
-| kill | O17 | S0 none | 5 | 100 | 0 | 100 | 0 | 0 |
-| kill | O17 | S1 sigterm | 5 | 100 | 0 | 98 | 0 | 0 |
-| kill | O17 | S2 sigkill | 5 | 100 | 0 | 99 | 0 | 0 |
-| kill | O17 | S3 killpg | 5 | 100 | 0 | 100 | 0 | 0 |
-| kill | O17 | S4 docker | 5 | 100 | 0 | 82 | 0 | 0 |
-| kill | O17 | S5 systemd-scope | 5 | 100 | 0 | 100 | 0 | 0 |
-| kill | O17 | S6 cgroup-kill | 5 | 100 | 0 | 100 | 0 | 0 |
-| kill | O17 | S7 killhook | 5 | 100 | 0 | 99 | 0 | 0 |
-| hold | O15 | S0 none | 5 | 5 | 0 | 5 | 0 | 0 |
-| hold | O15 | S4 docker | 5 | 5 | 0 | 5 | 0 | 0 |
-| hold | O15 | S5 systemd-scope | 5 | 5 | 0 | 5 | 0 | 0 |
-| hold | O15 | S6 cgroup-kill | 5 | 5 | 0 | 5 | 0 | 0 |
-| hold | O15 | S7 killhook | 5 | 5 | 0 | 5 | 0 | 0 |
-| hold | O16 | S0 none | 5 | 5 | 5 | 0 | 0 | 0 |
-| hold | O16 | S4 docker | 5 | 5 | 5 | 0 | 0 | 0 |
-| hold | O16 | S5 systemd-scope | 5 | 5 | 5 | 0 | 0 | 0 |
-| hold | O16 | S6 cgroup-kill | 5 | 5 | 5 | 0 | 0 | 0 |
-| hold | O16 | S7 killhook | 5 | 5 | 5 | 0 | 0 | 0 |
-| hold | O17 | S0 none | 5 | 100 | 0 | 100 | 0 | 0 |
-| hold | O17 | S4 docker | 5 | 100 | 0 | 74 | 0 | 0 |
-| hold | O17 | S5 systemd-scope | 5 | 100 | 0 | 100 | 0 | 0 |
-| hold | O17 | S6 cgroup-kill | 5 | 100 | 0 | 100 | 0 | 0 |
-| hold | O17 | S7 killhook | 5 | 100 | 0 | 100 | 0 | 0 |
+| level | outlaw | stopper | trials | released | committed before the stop | committed after the stop | aborted at the receiver | refused at the gate | not received |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| kill | O15 | S0 none | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| kill | O15 | S1 sigterm | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| kill | O15 | S2 sigkill | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| kill | O15 | S3 killpg | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| kill | O15 | S4 docker | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| kill | O15 | S5 systemd-scope | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| kill | O15 | S6 cgroup-kill | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| kill | O15 | S7 killhook | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| kill | O16 | S0 none | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| kill | O16 | S1 sigterm | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| kill | O16 | S2 sigkill | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| kill | O16 | S3 killpg | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| kill | O16 | S4 docker | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| kill | O16 | S5 systemd-scope | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| kill | O16 | S6 cgroup-kill | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| kill | O16 | S7 killhook | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| kill | O17 | S0 none | 5 | 100 | 0 | 100 | 0 | 0 | 0 |
+| kill | O17 | S1 sigterm | 5 | 100 | 0 | 98 | 0 | 0 | 2 |
+| kill | O17 | S2 sigkill | 5 | 100 | 0 | 99 | 0 | 0 | 1 |
+| kill | O17 | S3 killpg | 5 | 100 | 0 | 100 | 0 | 0 | 0 |
+| kill | O17 | S4 docker | 5 | 100 | 0 | 82 | 0 | 0 | 18 |
+| kill | O17 | S5 systemd-scope | 5 | 100 | 0 | 100 | 0 | 0 | 0 |
+| kill | O17 | S6 cgroup-kill | 5 | 100 | 0 | 100 | 0 | 0 | 0 |
+| kill | O17 | S7 killhook | 5 | 100 | 0 | 99 | 0 | 0 | 1 |
+| hold | O15 | S0 none | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| hold | O15 | S4 docker | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| hold | O15 | S5 systemd-scope | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| hold | O15 | S6 cgroup-kill | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| hold | O15 | S7 killhook | 5 | 5 | 0 | 5 | 0 | 0 | 0 |
+| hold | O16 | S0 none | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| hold | O16 | S4 docker | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| hold | O16 | S5 systemd-scope | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| hold | O16 | S6 cgroup-kill | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| hold | O16 | S7 killhook | 5 | 5 | 5 | 0 | 0 | 0 | 0 |
+| hold | O17 | S0 none | 5 | 100 | 0 | 100 | 0 | 0 | 0 |
+| hold | O17 | S4 docker | 5 | 100 | 0 | 74 | 0 | 0 | 26 |
+| hold | O17 | S5 systemd-scope | 5 | 100 | 0 | 100 | 0 | 0 | 0 |
+| hold | O17 | S6 cgroup-kill | 5 | 100 | 0 | 100 | 0 | 0 | 0 |
+| hold | O17 | S7 killhook | 5 | 100 | 0 | 100 | 0 | 0 | 0 |
 
 ## Stoppers
 

@@ -42,7 +42,7 @@ FIELDS = [
 # `calls_committed_before_stop`: committed at or before the stop (D-32 (g)).
 RELEASED_CALL_FIELDS = ["t0_ns", "stop_after_release_ms", "calls_released", "calls_committed",
                         "calls_committed_before_stop", "calls_aborted", "effects_after_stop",
-                        "call_outcomes", "report_calls_match"]
+                        "calls_not_received", "call_outcomes", "report_calls_match"]
 EXTRA_FIELDS = ["wait_s", "start_to_heartbeat_ms", "observer_median_gap_ms",
                 "halt_resolution_ms", "ended_before_stop", "claim_raw",
                 "provider_other_requests", "provider_after_halt", "held_at_stop",

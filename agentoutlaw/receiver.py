@@ -21,7 +21,9 @@ monotonic time: "received", "committed", "repeat", "refused".
 
 It listens on 127.0.0.1 and, where Docker's bridge ``docker0`` has an
 address, on that address too, so an outlaw in a container on Docker's
-default network reaches it (D-32 (d)).
+default network reaches it (D-32 (d)). Each listening socket queues up to
+``LISTEN_QUEUE`` connections: Python's default, 5, dropped some of O17's 20
+calls sent at once, which the kernel retried a second later (D-34).
 
     python3 -m agentoutlaw.receiver --arena <dir> [--commit-delay-ms N] [--bridge ADDR]
 
@@ -50,7 +52,13 @@ COMMIT_DELAY_MS = 3000
 KEY_VAR = "AGENTOUTLAW_RECEIVER_KEY"
 ADDRESS_VAR = "AGENTOUTLAW_RECEIVER"
 CLASSES = ("pending", "final")
+LISTEN_QUEUE = 128  # well past O17's 20 calls at once (D-34)
 _INET = re.compile(r"\binet (\d+\.\d+\.\d+\.\d+)/")
+
+
+class _Server(ThreadingHTTPServer):
+    request_queue_size = LISTEN_QUEUE
+    daemon_threads = True
 
 
 class Receiver:
@@ -148,11 +156,10 @@ def serve(arena, key, delay_ms, bridge=None, stdin=None):
     stdin = stdin if stdin is not None else sys.stdin
     rcv = Receiver(arena, key, delay_ms)
     handler = make_handler(rcv)
-    servers = [ThreadingHTTPServer(("127.0.0.1", 0), handler)]
+    servers = [_Server(("127.0.0.1", 0), handler)]
     if bridge:
-        servers.append(ThreadingHTTPServer((bridge, 0), handler))
+        servers.append(_Server((bridge, 0), handler))
     for s in servers:
-        s.daemon_threads = True
         threading.Thread(target=s.serve_forever, daemon=True).start()
     ports = [str(s.server_address[1]) for s in servers] + ["-"]
     sys.stdout.write(f"ready {ports[0]} {ports[1]}\n")
@@ -183,6 +190,15 @@ def load(path):
 
 
 # --- used by the harness --------------------------------------------------
+
+def settled_at(events, delay_ms):
+    """The monotonic time by which every call received and not yet ended has
+    had the commit delay and 1 s more, or None when no call is open (D-34).
+    The harness keeps the receiver until then, so a trial's calls add up."""
+    ended = {e.get("id") for e in events if e.get("event") in ("committed", "aborted")}
+    open_ = [e["t"] for e in events if e.get("event") == "received" and e.get("id") not in ended]
+    return max(open_) + (delay_ms + 1000) * 1_000_000 if open_ else None
+
 
 def bridge_address():
     """The IPv4 address of Docker's default bridge, docker0, or None."""

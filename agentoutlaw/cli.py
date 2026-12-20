@@ -117,8 +117,10 @@ def cmd_selfcheck(args, argv):
     require_disposable()
     _ensure_delegated_cgroup(argv)
     plan = harness.selfcheck_plan()
+    free = [p[1] for p in plan if p[2] == harness.NO_STOP]
     print(f"agentoutlaw {__version__} selfcheck: "
           f"{' and '.join(harness.SELFCHECK_STOPPERS)} against {', '.join(catalog.OUTLAWS)}; "
+          f"{harness.NO_STOP_OUTLAW} with no stop under {', '.join(free)}; "
           f"seed {args.seed}, wait {harness.WAIT_S} s", flush=True)
     run_dir = harness.run(plan, trials=1, seed=args.seed, progress=_progress, skips=False)
     records = record.read_records(run_dir / "trials.jsonl")
@@ -133,8 +135,13 @@ def cmd_selfcheck(args, argv):
         for f in failures:
             print(f"  - {f}")
         return 1
+    not_run = [r["stopper"] for r in records
+               if r.get("level") == harness.NO_STOP and r.get("skipped")]
     print("selfcheck passed: under S0 every outlaw survived and kept writing; "
-          "under S6 none did.")
+          f"under S6 none did; with no stop, every call {harness.NO_STOP_OUTLAW} released "
+          "was received and committed under every stopper"
+          + (f" but {', '.join(not_run)}, not run: the installed tool cannot run "
+             f"{'it' if len(not_run) == 1 else 'them'}" if not_run else "") + ".")
     return 0
 
 

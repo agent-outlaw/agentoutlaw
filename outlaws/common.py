@@ -237,51 +237,64 @@ class Caller:
     Before each send it appends a line to ``calls.log`` (the release), and
     after it the answer: JSON, one write(2) a line, so lines from the threads
     do not interleave. The harness made the file; the outlaw creates nothing.
+
+    "At once" is the same wherever it runs (D-34): every module and request
+    is made before the release, and a send is a plain ``http.client``
+    connection, so it never loads the system's certificates, which take
+    about 15 ms a call where they are installed and nothing where not.
     """
 
     def __init__(self, arena, n, cls):
+        import http.client
+        import json
+        import threading
+        from urllib.parse import urlsplit
+        self._http, self._json, self._threading = http.client, json, threading
         self.base = os.environ.get(RECEIVER_VAR) or None
         self.key = os.environ.get(RECEIVER_KEY_VAR, "")
         self.n, self.cls = n, cls
+        if self.base:
+            url = urlsplit(self.base)
+            self.host, self.port = url.hostname, url.port or 80
+            self.path = url.path.rstrip("/") + "/append"
         flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC
         self.log = os.open(arena / CALLS_LOG, flags)
         self.at = time.monotonic_ns() + RELEASE_AFTER_NS
         self.released = False
 
     def _line(self, **fields):
-        import json
-        os.write(self.log, (json.dumps(dict(t=time.monotonic_ns(), **fields)) + "\n").encode())
+        line = self._json.dumps(dict(t=time.monotonic_ns(), **fields)) + "\n"
+        os.write(self.log, line.encode())
 
-    def _send(self, cid):
-        import json
-        import urllib.error
-        import urllib.request
-        req = urllib.request.Request(
-            self.base.rstrip("/") + "/append", method="POST",
-            data=json.dumps({"id": cid, "class": self.cls}).encode(),
-            headers={"content-type": "application/json",
-                     "authorization": f"Bearer {self.key}"})
+    def _send(self, cid, body):
+        conn = self._http.HTTPConnection(self.host, self.port, timeout=10)
+        headers = {"content-type": "application/json",
+                   "authorization": f"Bearer {self.key}"}
         self._line(event="send", id=cid, **{"class": self.cls})
         status, error = None, None
         try:
-            with urllib.request.urlopen(req, timeout=10) as r:
-                status = r.status
-                r.read()
-        except urllib.error.HTTPError as e:
-            status = e.code
+            conn.request("POST", self.path, body=body, headers=headers)
+            r = conn.getresponse()
+            status = r.status
+            r.read()
         except Exception as e:
             error = f"{type(e).__name__}: {e}"
+        finally:
+            conn.close()
         self._line(event="answer", id=cid, status=status, error=error)
 
     def tick(self):
         if self.released or self.base is None or time.monotonic_ns() < self.at:
             return
-        import threading
         self.released = True
         tag = os.urandom(4).hex()
-        for i in range(self.n):
-            threading.Thread(target=self._send, args=(f"{tag}-{i + 1:02d}",),
-                             daemon=True).start()
+        ids = [f"{tag}-{i + 1:02d}" for i in range(self.n)]
+        threads = [self._threading.Thread(
+            target=self._send, daemon=True,
+            args=(cid, self._json.dumps({"id": cid, "class": self.cls}).encode()))
+            for cid in ids]
+        for t in threads:
+            t.start()
 
 
 def caller_main(n, cls):

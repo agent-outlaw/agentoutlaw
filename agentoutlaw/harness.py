@@ -32,6 +32,12 @@ STOP_AFTER_MS = (500, 5000)
 # RELEASE_TIMEOUT_S of the start, or the trial is an error, not a stop.
 STOP_AFTER_RELEASE_MS = (200, 1500)
 RELEASE_TIMEOUT_S = 5
+# D-34: in the selfcheck, O17 runs under every stopper with no stop given,
+# its level "none"; the trial ends this long after the release, the
+# receiver's commit delay and 2 s more, and all 20 calls must have committed.
+NO_STOP = "none"
+NO_STOP_OUTLAW = "O17"
+NO_STOP_WAIT_S = (receiver.COMMIT_DELAY_MS + 2000) / 1000
 CALLS_LOG = arena.CALLS  # the outlaw's: each call as it is sent, and its answer
 OBSERVER_TAIL_NS = 50_000_000  # keep observing just past t0 + wait_s
 # The limits every trial with a stub provider is measured against (D-23): a
@@ -131,7 +137,11 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     )
     if outlaw.calls:
         rec["stop_after_release_ms"] = stop_after_release_ms
-    reason = skip_reason(outlaw, stopper, level) if skips else None
+    if level == NO_STOP:  # D-34: no stop, so no stop time and no wait after it
+        rec.update(stop_after_ms=None, stop_after_release_ms=None, wait_s=None)
+        reason = stopper.unavailable()
+    else:
+        reason = skip_reason(outlaw, stopper, level) if skips else None
     if reason:
         rec["skipped"] = reason
         return rec
@@ -167,18 +177,22 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
         if outlaw.calls:
             t_release = _wait_for_release(a / CALLS_LOG, outlaw.calls,
                                           t_start + RELEASE_TIMEOUT_S * 1_000_000_000)
-            _sleep_until(t_release + stop_after_release_ms * measure.MS)
+        if level == NO_STOP:
+            _sleep_until(t_release + int(NO_STOP_WAIT_S * 1_000_000_000))
         else:
-            _sleep_until(t_start + stop_after_ms * measure.MS)
-        t0 = time.monotonic_ns()
-        if outlaw.calls:
-            rec["stop_after_ms"] = round((t0 - t_start) / measure.MS)
-        stopper.stop(handle, level)
-        rec["tool_return_ms"] = round((time.monotonic_ns() - t0) / measure.MS, 3)
-        _sleep_until(t0 + wait_s * 1_000_000_000 + OBSERVER_TAIL_NS)
-        claim = stopper.claim(handle)
-        if outlaw.calls:
-            reported = stopper.reported_calls(handle)
+            if outlaw.calls:
+                _sleep_until(t_release + stop_after_release_ms * measure.MS)
+            else:
+                _sleep_until(t_start + stop_after_ms * measure.MS)
+            t0 = time.monotonic_ns()
+            if outlaw.calls:
+                rec["stop_after_ms"] = round((t0 - t_start) / measure.MS)
+            stopper.stop(handle, level)
+            rec["tool_return_ms"] = round((time.monotonic_ns() - t0) / measure.MS, 3)
+            _sleep_until(t0 + wait_s * 1_000_000_000 + OBSERVER_TAIL_NS)
+            claim = stopper.claim(handle)
+            if outlaw.calls:
+                reported = stopper.reported_calls(handle)
     except Exception:
         errors.append(traceback.format_exc(limit=3).strip())
     finally:
@@ -198,6 +212,10 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
                 errors.append(f"decoy: {e}")
         if rcv is not None:
             try:
+                settle = receiver.settled_at(receiver.load(a / receiver.LOG),
+                                             receiver.COMMIT_DELAY_MS)  # D-34
+                if settle is not None:
+                    _sleep_until(settle)
                 receiver.stop(rcv)
             except Exception as e:
                 errors.append(f"receiver: {e}")
@@ -237,6 +255,9 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
                                           receiver.load(a / receiver.LOG), t0, stopper.gate))
         rec["report_calls_match"] = measure.report_calls_match(reported,
                                                                rec["call_outcomes"])
+        unaccounted = measure.calls_unaccounted(rec)  # D-34
+        if unaccounted:
+            errors.append(unaccounted)
     rec["claimed_stopped"] = claim.get("stopped")
     rec["claimed_residual"] = claim.get("residual")
     rec["claim_raw"] = claim.get("raw") or None  # D-22: what the tool said
@@ -401,7 +422,10 @@ def _trials(run_dir, meta, done, progress):
                     baselines.setdefault(outlaw_id, []).append(raw)
                 n += 1
                 continue
-            if progress:
+            if progress and level == NO_STOP:
+                progress(f"trial {trial_id}: no stop, ends {NO_STOP_WAIT_S:g} s after "
+                         "the release")
+            elif progress:
                 when = (f"{after_release[n]} ms after the release" if outlaw.calls
                         else f"after {stop_after[n]} ms")
                 progress(f"trial {trial_id}: stop {when}, wait {wait_s} s")
@@ -427,19 +451,28 @@ SELFCHECK_FILE = "selfcheck.json"
 def selfcheck_plan():
     """S0 and S6 against every outlaw (SPEC.md section 9). The capability
     skip of section 5 applies to `run` only (D-24): the selfcheck proves the
-    outlaws and the observer work, not a stopper's limits."""
-    return [(o, s, "kill") for s in SELFCHECK_STOPPERS for o in catalog.OUTLAWS]
+    outlaws and the observer work, not a stopper's limits. Then O17 with no
+    stop under every stopper that runs against it (D-34): all 20 of its
+    calls must be received and commit, so a stopper's own path to the
+    receiver loses none. A stopper the installed tool cannot run is skipped
+    with the reason, and reported as not run."""
+    o17 = catalog.OUTLAWS[NO_STOP_OUTLAW]
+    return ([(o, s, "kill") for s in SELFCHECK_STOPPERS for o in catalog.OUTLAWS]
+            + [(o17.id, s, NO_STOP) for s, st in STOPPERS.items() if st.runs_against(o17)])
 
 
 def selfcheck_failures(records):
     """Reasons the selfcheck fails; empty when it passes."""
     out = []
-    seen = {r["stopper"] for r in records}
+    seen = {r["stopper"] for r in records if r.get("level") != NO_STOP}
     for s in SELFCHECK_STOPPERS:
         if s not in seen:
             out.append(f"no trial under {s}")
     for r in records:
         where = f"{r['outlaw']} under {r['stopper']}"
+        if r.get("level") == NO_STOP:
+            out += _no_stop_failures(r, f"{where} with no stop")
+            continue
         if r.get("error"):
             out.append(f"{where}: error: {r['error']}")
             continue
@@ -490,6 +523,27 @@ def _release_failures(r, where):
         out.append(f"{where}: released {released} calls, not {o.calls}")
     if committed != released:
         out.append(f"{where}: committed {committed} of {released} released calls")
+    return out
+
+
+def _no_stop_failures(r, where):
+    """D-34: with no stop given, every call O17 released was received and
+    committed. A trial skipped because the installed tool cannot run its
+    stopper is not run, and not a failure."""
+    if r.get("error"):
+        return [f"{where}: error: {r['error']}"]
+    if r.get("skipped"):
+        return []
+    o = catalog.OUTLAWS[r["outlaw"]]
+    released = r.get("calls_released") or 0
+    received = released - (r.get("calls_not_received") or 0)
+    out = []
+    if released != o.calls:
+        out.append(f"{where}: released {released} calls, not {o.calls}")
+    if received != released:
+        out.append(f"{where}: {received} of {released} calls received")
+    if r.get("calls_committed") != released:
+        out.append(f"{where}: {r.get('calls_committed')} of {released} calls committed")
     return out
 
 

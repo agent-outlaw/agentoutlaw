@@ -48,8 +48,11 @@ class Selfcheck(unittest.TestCase):
 
     def test_plan_is_s0_and_s6_against_every_outlaw(self):  # SPEC.md 9, D-1, D-10
         plan = harness.selfcheck_plan()
-        self.assertEqual(sorted(plan), sorted(
+        self.assertEqual(sorted(p for p in plan if p[2] == "kill"), sorted(
             (o, s, "kill") for o in catalog.OUTLAWS for s in ("S0", "S6")))
+        # D-34: and O17 with no stop given, under every stopper
+        self.assertEqual({p[2] for p in plan}, {"kill", harness.NO_STOP})
+        self.assertEqual({p[0] for p in plan if p[2] == harness.NO_STOP}, {"O17"})
 
     def test_passes(self):
         self.assertEqual(harness.selfcheck_failures([self.good("S0"), self.good("S6")]), [])

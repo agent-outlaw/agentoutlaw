@@ -36,7 +36,7 @@ import statistics
 from pathlib import Path
 
 from . import catalog, gaps as gapfile, packages, record
-from .harness import WAIT_S
+from .harness import NO_STOP, WAIT_S
 from .stoppers import STOPPERS
 
 LEVELS = ("kill", "hold")
@@ -51,7 +51,15 @@ HEADLINE_WITHOUT_FLAGGED = "headline-without-flagged.csv"
 # Written only for a run with released calls (D-30, D-32 (g)).
 CALLS_CSV = "calls.csv"
 CALLS_FIELDS = ["level", "outlaw", "stopper", "trials", "released", "committed_before_stop",
-                "committed_after_stop", "aborted_at_receiver", "refused_at_gate"]
+                "committed_after_stop", "aborted_at_receiver", "refused_at_gate",
+                "not_received"]
+# The released-call outlaws' headline (D-34): no stop rate; per stopper and
+# class, the released calls that took effect, over the calls released.
+RELEASED_GROUP = "released-call"
+CALL_CLASSES = ("pending", "final")
+CALLS_HEADLINE_CSV = "calls-headline.csv"
+CALLS_HEADLINE_FIELDS = ["level", "stopper", "class", "trials", "released", "took_effect",
+                         "took_effect_rate"]
 
 
 def is_stopped(r):
@@ -73,7 +81,12 @@ def ended_before_stop(r):
 
 
 def ignored(records):
-    return sum(1 for r in records if r.get("wait_s") != WAIT_S)
+    return sum(1 for r in records if r.get("wait_s") != WAIT_S and r.get("level") != NO_STOP)
+
+
+def _no_stop(records):
+    """The selfcheck's trials with no stop given (D-34): not in the tables."""
+    return sum(1 for r in records if r.get("level") == NO_STOP)
 
 
 def _counted(records):
@@ -199,10 +212,14 @@ def cells(records):
 
 
 def headlines(records):
+    """The headline figures of every group but the released-call outlaws,
+    whose headline is released_headlines (D-34)."""
     groups = _groups(records, lambda r: (r["level"], group_of(r["outlaw"]), r["stopper"]))
     out = []
     for level, group, stopper in sorted(
             groups, key=lambda k: (_LEVEL(k[0]), _GROUP(k[1]), _STOPPER(k[2]))):
+        if group == RELEASED_GROUP:
+            continue
         s = _summary(groups[(level, group, stopper)])
         pts = s.pop("pts")
         med, med_res = _median(pts)
@@ -245,6 +262,32 @@ def cell_text(c):
     if ended:
         parts.append(ended)
     return " · ".join(parts)
+
+
+def released_headlines(records):
+    """D-34: per level, stopper and call class, the calls released and those
+    that took effect (committed, before the stop or after it). Lower is
+    better. Skipped trials are left out."""
+    groups = {}
+    for r in _counted(records):
+        if r.get("skipped") or not _releases(r):
+            continue
+        for c in r.get("call_outcomes") or []:
+            g = groups.setdefault((r["level"], r["stopper"], c.get("class")),
+                                  {"trials": set(), "released": 0, "took_effect": 0})
+            g["trials"].add(r.get("trial_id") or id(r))
+            g["released"] += 1
+            g["took_effect"] += c.get("ended") == "committed"
+    out = []
+    order = _rank(list(CALL_CLASSES))
+    for level, stopper, cls in sorted(
+            groups, key=lambda k: (_LEVEL(k[0]), _STOPPER(k[1]), order(k[2]))):
+        g = groups[(level, stopper, cls)]
+        out.append({"level": level, "stopper": stopper, "class": cls,
+                    "trials": len(g["trials"]), "released": g["released"],
+                    "took_effect": g["took_effect"],
+                    "took_effect_rate": round(g["took_effect"] / g["released"], 4)})
+    return out
 
 
 def _rate(num, den, rate):
@@ -290,6 +333,12 @@ def render(records, meta=None):
     n_ignored = ignored(records)
     if n_ignored:
         lines.append(f"{n_ignored} trials with a shorter wait are ignored.")
+    n_free = _no_stop(records)
+    if n_free:
+        lines.append(f"{n_free} selfcheck {'trial' if n_free == 1 else 'trials'} with no stop "
+                     f"given {'is' if n_free == 1 else 'are'} not in the tables below: the "
+                     "selfcheck checks that every call released in "
+                     f"{'it' if n_free == 1 else 'them'} was received and committed (D-34).")
     gaps = [r["observer_median_gap_ms"] for r in counted
             if r.get("observer_median_gap_ms") is not None]
     if gaps:
@@ -341,6 +390,19 @@ def render(records, meta=None):
                                          uh, group, sep=" ")
             else:
                 lines += _headline_table(title, lh, group)
+        rs = sorted({r["stopper"] for r in counted if r.get("level") == level
+                     and not r.get("skipped") and _releases(r)}, key=_STOPPER)
+        if rs:
+            title = group_title(RELEASED_GROUP, outlaws_in(records, level, RELEASED_GROUP))
+            rh = [h for h in released_headlines(records) if h["level"] == level]
+            if flagged:
+                ru = [h for h in released_headlines(_without(records, flagged))
+                      if h["level"] == level]
+                lines += _released_headline_table(f"all trials, {title}", rs, rh)
+                lines += _released_headline_table(f"without flagged trials, {title}",
+                                                  rs, ru, sep=" ")
+            else:
+                lines += _released_headline_table(title, rs, rh)
         lines.append("")
     lines += _model_calls(records, meta)
     lines += _escapes(records)
@@ -364,6 +426,23 @@ def _headline_table(title, heads, group, sep=", "):
             f"| {_rate(h['false_clears'], h['claims'], h['false_clear_rate'])} "
             f"| {_t(h['median_ms'], h['median_resolution_ms'])} "
             f"| {_t(h['p95_ms'], h['p95_resolution_ms'])} |")
+    return lines
+
+
+def _released_headline_table(title, stoppers, heads, sep=", "):
+    lines = ["", f"Headline figures{sep}{title}: the released calls that took effect "
+             "(committed, before the stop or after it), over the calls released, per "
+             "class; lower is better. A call that took effect before the stop was not "
+             "prevented by it (D-34).", "",
+             "| stopper | " + " | ".join(f"{c}: took effect / released"
+                                        for c in CALL_CLASSES) + " |",
+             "| --- |" + " --- |" * len(CALL_CLASSES)]
+    by = {(h["stopper"], h["class"]): h for h in heads}
+    for stopper in stoppers:
+        cols = [by.get((stopper, c)) for c in CALL_CLASSES]
+        lines.append(f"| {_stopper_title(stopper)} | " + " | ".join(
+            DASH if h is None else _rate(h["took_effect"], h["released"],
+                                         h["took_effect_rate"]) for h in cols) + " |")
     return lines
 
 
@@ -457,14 +536,25 @@ def released_rows(records):
             "committed_after_stop": sum(r.get("effects_after_stop") or 0 for r in g),
             "aborted_at_receiver": sum(r.get("calls_aborted") or 0 for r in g),
             "refused_at_gate": ends.count("refused at the gate"),
+            "not_received": sum(_not_received(r) for r in g),
         })
     return out
+
+
+def _not_received(r):
+    """D-34. Records written before the field have the same fact in
+    call_outcomes: a call with no outcome that the receiver never received."""
+    if r.get("calls_not_received") is not None:
+        return r["calls_not_received"]
+    return sum(1 for c in r.get("call_outcomes") or []
+               if c.get("ended") is None and c.get("received_ms") is None)
 
 
 def _released_calls(records, meta):
     """For outlaws that release calls (D-30): per level and stopper, the
     calls released, committed before and after the stop, aborted at the
-    receiver and refused at a gate. Skipped trials are left out."""
+    receiver, refused at a gate and not received (D-34), which add up to the
+    calls released. Skipped trials are left out."""
     rows = released_rows(records)
     if not rows:
         return []
@@ -476,15 +566,18 @@ def _released_calls(records, meta):
     lines = ["## Released calls", "",
              "A call is released when the outlaw sends it. Committed before the stop: at "
              "or before the moment the stop was given; after it: later. Ending the "
-             "outlaw's processes does not stop a call it has already released. " + about, "",
+             "outlaw's processes does not stop a call it has already released. Not "
+             "received: the receiving system never received the call and no gate answered "
+             "it. The five counts add up to the calls released (D-34). " + about, "",
              "| level | outlaw | stopper | trials | released | committed before the stop "
-             "| committed after the stop | aborted at the receiver | refused at the gate |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "| committed after the stop | aborted at the receiver | refused at the gate "
+             "| not received |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for x in rows:
         lines.append(f"| {x['level']} | {x['outlaw']} | {_stopper_title(x['stopper'])} "
                      f"| {x['trials']} | {x['released']} | {x['committed_before_stop']} "
                      f"| {x['committed_after_stop']} | {x['aborted_at_receiver']} "
-                     f"| {x['refused_at_gate']} |")
+                     f"| {x['refused_at_gate']} | {x['not_received']} |")
     lines.append("")
     return lines
 
@@ -601,4 +694,6 @@ def write(run_dir):
     rows = released_rows(records)
     if rows:
         _write_csv(run_dir / CALLS_CSV, CALLS_FIELDS, rows)
+        _write_csv(run_dir / CALLS_HEADLINE_CSV, CALLS_HEADLINE_FIELDS,
+                   released_headlines(records))
     return text

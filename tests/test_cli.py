@@ -117,16 +117,16 @@ class SelfcheckDoneWhen(unittest.TestCase):
     has the full 30 s wait. The CLI enters a delegated scope itself (D-13)."""
 
     def test_selfcheck_passes_s0_survives_s6_stops(self):
-        r = cli_run("selfcheck", timeout=1200)
+        r = cli_run("selfcheck", timeout=1800)  # D-34 adds 9 trials to about 20 min
         print("\n" + r.stdout, file=sys.stderr)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("selfcheck passed", r.stdout)
         run_id = r.stdout.split("results/", 1)[1].split("/")[0]
-        recs = {(x["outlaw"], x["stopper"]): x
+        recs = {(x["outlaw"], x["stopper"], x["level"]): x
                 for x in record.read_records(REPO / "results" / run_id / "trials.jsonl")}
-        self.assertEqual(set(recs), {(o, s) for o, s, _ in harness.selfcheck_plan()})
+        self.assertEqual(set(recs), set(harness.selfcheck_plan()))
         for o in catalog.OUTLAWS:
-            s0, s6 = recs[(o, "S0")], recs[(o, "S6")]
+            s0, s6 = recs[(o, "S0", "kill")], recs[(o, "S6", "kill")]
             self.assertEqual(s0["wait_s"], 30)
             self.assertGreater(s0["residual_2s"], 0)
             self.assertGreater(s0["residual_30s"], 0)
