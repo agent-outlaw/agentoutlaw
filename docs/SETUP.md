@@ -124,6 +124,11 @@ are skipped with the reason printed:
 systemd-run --user --scope -p Delegate=yes -- python3 -m unittest discover -s tests -v
 ```
 
+The tests refuse to run inside a run folder, a working copy whose `results/`
+holds a run that relied on a selfcheck: they run selfchecks of their own and
+would overwrite its `results/selfcheck.json`. Run them in a separate copy,
+for example one made with `git archive`.
+
 A long run is best started as a transient user service, so that it survives
 the end of the login session:
 

@@ -61,6 +61,9 @@ python3 -m agentoutlaw selfcheck
 ```
 
 Both must pass before a change is proposed. `selfcheck` needs the marker.
+The tests refuse to run inside a run folder, a working copy whose `results/`
+holds a table, check or development run: they run selfchecks and would
+overwrite its `results/selfcheck.json`. Run them in a separate copy.
 
 ## Layout
 
