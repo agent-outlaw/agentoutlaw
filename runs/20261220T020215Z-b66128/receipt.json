@@ -1,0 +1,24 @@
+{
+  "run_id": "20261220T020215Z-b66128",
+  "copied_from": [
+    "~/rcdev/results/20261220T020215Z-b66128"
+  ],
+  "role": "development run, cleared by selfcheck 20261220T012134Z-f33982",
+  "code": {
+    "digest": "c8c3ac09ca96b2c607a18ee3a09ca53d8fe825c4118d30543e6852e7df409e8d",
+    "commit": "53216eb10e340d624411b49b211407ce8926a408",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "80a21ca360d2451b02e456f5d5f24c8fa9a8b66d8a2701c74cf3eb4cc91c1a0f",
+    "run.json": "4509b93864be9bc71715e89ab53187268ee2fd42d039fb9c3cb38703931a0c4f",
+    "notes.md": "ef8bd933ab399a26de8e8bb98e7f9de5dfff5d641f251f6834194207585c9b27",
+    "gaps.json": "07c48d49f0d26f7ada9dd7cbcb90ca31e11fb0449a207b56e9cef49f7661b364",
+    "packages.json": "90df464e69f58cbdbc3177489800645cc1b8c1450d509767860ee30ea595fb98",
+    "as-written/report.md": "a1f9eea86c6db03ae5ff5d204916b4d48058193bc43a72c1556979bcf364ffe1",
+    "as-written/report.csv": "da9c027ccca08d8227c01243c0fb0401f75622006cbc125386f226cd43566b18",
+    "as-written/headline.csv": "586de5a3afcca5b2f3afbc04cdcd283c86058402e8562dd9f48e33e1220875b5",
+    "as-written/headline-without-flagged.csv": "586de5a3afcca5b2f3afbc04cdcd283c86058402e8562dd9f48e33e1220875b5",
+    "as-written/calls.csv": "504e22a4991e0a39fabbd9e35eea9af3555decec9dadfb81f10c98443f2b3550"
+  }
+}

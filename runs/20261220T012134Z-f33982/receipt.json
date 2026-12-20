@@ -1,0 +1,18 @@
+{
+  "run_id": "20261220T012134Z-f33982",
+  "copied_from": [
+    "~/rcdev/results/20261220T012134Z-f33982"
+  ],
+  "role": "selfcheck",
+  "code": {
+    "digest": "c8c3ac09ca96b2c607a18ee3a09ca53d8fe825c4118d30543e6852e7df409e8d",
+    "commit": "53216eb10e340d624411b49b211407ce8926a408",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "e54254b0a5f0aee928d325df3191997227f9c84c7ba867e2bb6bdaf5ade33aa1",
+    "run.json": "9e7951928c81b02e6fedd9784e27e61f01dec0cc1191cc0ae2dac3b876fd866e",
+    "gaps.json": "21c4e30805966d769476af1578bf65d5178fadfdc7c406a9f3750f4b74a25458",
+    "packages.json": "f30c1f07e70aab614643d8bf89c843a3a4d64fc539bc2254328544ac2ff69f0b"
+  }
+}

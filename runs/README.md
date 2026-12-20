@@ -24,6 +24,16 @@ of every cell, `20261218T034806Z-42e268`. Its `notes.md` records one clean
 stop and resume, and compares its versions with the first table's. Its
 results are on the results page too, reported apart from the first table's.
 
+**The released-call development run** is
+[`20261220T020215Z-b66128`](20261220T020215Z-b66128/report.md): O15 to O17
+(D-30, D-32, D-33) against every stopper, at both levels, 5 trials per cell,
+against the harness's stand-in receiver, after the selfcheck
+`20261220T012134Z-f33982` and a one-trial check of every cell,
+`20261220T014113Z-4e99b6`. It is a development run, marked as one in the
+index, and is not on the results page: the table of O15 to O17 waits for
+VioletFish's `kh-receiver`. Its `notes.md` records what behaved as D-30
+expects and what did not.
+
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today, or are the
 selfchecks and checks made before the two runs above. Their
