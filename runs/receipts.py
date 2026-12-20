@@ -110,12 +110,17 @@ def code_label(repo, meta, commits):
 
 # --- the role a run played ---------------------------------------------------
 
-def role(meta, selfchecks):
+def role(meta, selfchecks, development=False):
+    """A development run (added with --development) was made to see the
+    harness work, not for the results page; a selfcheck stays a selfcheck."""
     gate = meta.get("selfcheck")
+    kind = "development run" if development else "table"
     if isinstance(gate, dict):
-        return f"table, cleared by selfcheck {gate['run_id']}"
+        return f"{kind}, cleared by selfcheck {gate['run_id']}"
     if meta["run_id"] in selfchecks:
         return "selfcheck"
+    if development:
+        return "development run, no selfcheck gate"
     return "other: no selfcheck gate, not recorded as a selfcheck"
 
 
@@ -143,7 +148,7 @@ def _same(copies, name):
     return len(sums) == 1
 
 
-def add(roots, exclude=(), runs=HERE, repo=REPO):
+def add(roots, exclude=(), runs=HERE, repo=REPO, development=False):
     roots = [Path(r) for r in roots]
     found = {}
     for root in roots:
@@ -183,7 +188,7 @@ def add(roots, exclude=(), runs=HERE, repo=REPO):
         meta = json.loads((dest / "run.json").read_text(encoding="utf-8"))
         rc = {"run_id": run_id,
               "copied_from": [f"~/{c.parent.parent.name}/results/{run_id}" for c in copies],
-              "role": role(meta, selfchecks),
+              "role": role(meta, selfchecks, development),
               "code": code_label(repo, meta, commits),
               "files": files}
         with open(dest / "receipt.json", "w", encoding="utf-8", newline="\n") as f:
@@ -279,6 +284,8 @@ def main(argv=None, runs=HERE):
     a = sub.add_parser("add")
     a.add_argument("roots", nargs="+")
     a.add_argument("--exclude", action="append", default=[])
+    a.add_argument("--development", action="store_true",
+                   help="the runs are development runs, not for the results page")
     sub.add_parser("report")
     sub.add_parser("index")
     v = sub.add_parser("verify")
@@ -294,7 +301,7 @@ def main(argv=None, runs=HERE):
               + (f"; {len(bad)} not" if bad else ""))
         return 1 if bad else 0
     if args.cmd == "add":
-        add(args.roots, exclude=set(args.exclude))
+        add(args.roots, exclude=set(args.exclude), runs=runs, development=args.development)
     elif args.cmd == "report":
         write_reports()
         write_index()

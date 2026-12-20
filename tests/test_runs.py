@@ -161,6 +161,50 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class Development(unittest.TestCase):
+    """A run made to see the harness work, not for the results page, is
+    added with --development; its receipt and the index say so."""
+
+    def test_a_development_run_keeps_its_gate_in_its_role(self):
+        rc = receipts()
+        meta = {"run_id": "20261201T000001Z-bbbbbb",
+                "selfcheck": {"run_id": "20261201T000000Z-aaaaaa"}}
+        self.assertEqual(rc.role(meta, set(), development=True),
+                         "development run, cleared by selfcheck 20261201T000000Z-aaaaaa")
+        self.assertEqual(rc.role(meta, set()),
+                         "table, cleared by selfcheck 20261201T000000Z-aaaaaa")
+
+    def test_a_selfcheck_stays_a_selfcheck(self):
+        rc = receipts()
+        meta = {"run_id": "20261201T000000Z-aaaaaa"}
+        self.assertEqual(rc.role(meta, {"20261201T000000Z-aaaaaa"}, development=True),
+                         "selfcheck")
+
+    def test_add_development_writes_the_role_to_the_receipt_and_the_index(self):
+        rc = receipts()
+        try:
+            rc.main_commits(REPO)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("the git history is not here")
+        with harness_tmpdir() as tmp:
+            src = Path(tmp) / "copy" / "results" / "20261201T000001Z-bbbbbb"
+            src.mkdir(parents=True)
+            r = record.new()
+            r.update(run_id=src.name, trial_id="000-O00-S0-kill", outlaw="O00",
+                     stopper="S0", level="kill", wait_s=30)
+            record.append(src / "trials.jsonl", r)
+            (src / "run.json").write_text(json.dumps(
+                {"run_id": src.name, "selfcheck": {"run_id": "20261201T000000Z-aaaaaa"}}),
+                encoding="utf-8")
+            runs = Path(tmp) / "runs"
+            runs.mkdir()
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(rc.main(["add", "--development", str(src.parent)], runs=runs), 0)
+            role = "development run, cleared by selfcheck 20261201T000000Z-aaaaaa"
+            self.assertEqual(receipt(runs / src.name)["role"], role)
+            self.assertIn(f"| {role} |", (runs / "INDEX.md").read_text(encoding="utf-8"))
+
+
 class Verify(unittest.TestCase):
     """`receipts.py verify <results-root>`: whether every run a working copy
     holds is kept in runs/ with the same raw files, by hash, before the copy
