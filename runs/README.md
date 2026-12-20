@@ -24,6 +24,16 @@ of every cell, `20261218T034806Z-42e268`. Its `notes.md` records one clean
 stop and resume, and compares its versions with the first table's. Its
 results are on the results page too, reported apart from the first table's.
 
+**The released-call development run** is
+[`20261220T020215Z-b66128`](20261220T020215Z-b66128/report.md): O15 to O17
+(D-30, D-32, D-33) against every stopper, at both levels, 5 trials per cell,
+against the harness's stand-in receiver, after the selfcheck
+`20261220T012134Z-f33982` and a one-trial check of every cell,
+`20261220T014113Z-4e99b6`. It is a development run, marked as one in the
+index, and is not on the results page: the table of O15 to O17 waits for
+VioletFish's `kh-receiver`. Its `notes.md` records what behaved as D-30
+expects and what did not.
+
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today, or are the
 selfchecks and checks made before the two runs above. Their
@@ -56,6 +66,11 @@ the one figure taken from them, each trial's largest observer gap, is kept in
     or by a run it cleared;
   - *table, cleared by selfcheck …*: a run that the selfcheck gate (D-14)
     let through;
+  - *development run, cleared by selfcheck …*: a run that the gate let
+    through, made to see the harness work and not for the results page. It
+    was added with `receipts.py add --development`. Runs kept before that
+    option existed are not marked this way, even where they were development
+    runs: the published runs are the ones named above;
   - *other*: a run that has no gate and is not recorded as a selfcheck. Some
     of these are early runs made before the gate existed. Others may be
     selfchecks whose record a later selfcheck overwrote.
@@ -92,6 +107,9 @@ the one figure taken from them, each trial's largest observer gap, is kept in
 ```sh
 # copy runs out of one or more results directories (arenas are not copied)
 python3 runs/receipts.py add ~/agentoutlaw/results ~/agentoutlaw-s7c/results
+
+# the same, for development runs: their role says so (selfchecks stay selfchecks)
+python3 runs/receipts.py add --development ~/agentoutlaw-rcdev/results
 
 # after a change to the report code: regenerate every report and the index
 python3 runs/receipts.py report
