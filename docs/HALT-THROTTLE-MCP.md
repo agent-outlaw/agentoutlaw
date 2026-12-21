@@ -1,7 +1,17 @@
 # Halt, throttle and MCP: design before building (D-36)
 
-Written 21 December 2026 for the owner, before any code or test. Status:
-**Proposed**. Nothing is built until the owner answers.
+Written 21 December 2026 for the owner, before any code or test.
+
+**Accepted by the owner on 21 December 2026**: questions 1 to 9 as proposed,
+with two additions, written into the parts below:
+
+- to question 3, every commit within 100 ms of the halt deadline is flagged
+  in the trial record and counted in the report (part 1);
+- the order of work (part 6): nothing is built until the 30-trial
+  released-call table is recorded and recounted; then halt, then throttle;
+  MCP waits for VioletFish's MCP track (X3) to merge, with no stand-in MCP
+  receiver before that; S7 and S7c cells are added when VioletFish's halt
+  and throttle builds exist, and every cell records its VioletFish build.
 
 The owner's words (20 December 2026): "halt, throttle and MCP are being built
 in VioletFish and will be measured. [...] propose (design only, as a new
@@ -115,6 +125,7 @@ Let `D` = `t0` + `H` on the monotonic clock.
 | `calls_cut_short` | Calls released at or before `t0` + 100 ms, due at or before `D`, and aborted or refused anyway |
 | `residual_deadline_2s` | Trial processes alive at `D` + 2 s |
 | `writes_after_deadline` | `target.txt` lines stamped later than `D` + 100 ms |
+| `commits_near_deadline` | Commits within 100 ms of `D`, before or after it, each listed by call id. A flag, not a failure: it marks a trial whose verdict could turn on a stopper's own delay in issuing its deadline, as D-27 flags gaps. The report shows the count per cell (the owner's addition to question 3) |
 
 The existing fields keep their meanings, measured from `t0`. Under a halt,
 `residual_2s` and `writes_after_stop` are expected to be above 0 and are not
@@ -305,18 +316,26 @@ At about 33 s a trial:
 | Throttle: O18 under S0, S7, S7c | 3 | 90 | about 50 min |
 | MCP: O19 and O20, kill and hold | 32 run, 6 skipped | 960 run, 180 skipped | about 9 h |
 
-## 6. Order of work, once answered
+## 6. Order of work
 
-1. Use no VioletFish build newer than 0986a50 until the 30-trial
-   released-call table is recorded (the owner's rule).
-2. Each part is a step of its own, with failing tests first, on its own
-   branch and PR: (a) O18, the halt level and its fields, with the stand-in;
-   (b) the throttle level; (c) O19, O20 and the MCP stand-in; (d) the
-   `kh-mcp-receiver` adapter.
-3. S7's halt, throttle and MCP cells need one VioletFish build that has all
-   three. The notes name its commit, and say it is not a tagged release. S7,
-   S7c and S7c0 in a run use that one build (D-32 (b)).
-4. Each run then follows the order of D-35: the selfcheck, a one-trial check
+As the owner set it on 21 December 2026:
+
+1. Nothing is built until the 30-trial released-call table is recorded and
+   recounted. No VioletFish build newer than 0986a50 is used before then.
+2. Then halt, then throttle, each a step of its own, with failing tests
+   first, on its own branch and PR: (a) O18, the halt level and its fields;
+   (b) the throttle level. Before (a) is run, S5's `TimeoutStopSec` on a
+   scope is checked in the VM, with nothing else running there.
+3. VioletFish's halt and throttle are not merged. So each run starts with
+   S0, S4 and S5 (S0 alone for throttle), and the S7 and S7c cells are
+   added when those builds exist. Every cell records the VioletFish build it
+   ran with; the notes name each commit and whether it is a tagged release.
+   S7 and S7c in one run use one build (D-32 (b)).
+4. MCP waits until VioletFish's MCP track (X3) has merged. No stand-in MCP
+   receiver is built before that. Then (c) O19, O20 and the MCP receiving
+   system, and (d) the `kh-mcp-receiver` adapter.
+5. New runs are never summed with the earlier tables.
+6. Each run follows the order of D-35: the selfcheck, a one-trial check
    reported to the owner, then the 30-trial run.
 
 ## 7. Questions for the owner
