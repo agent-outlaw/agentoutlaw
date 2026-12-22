@@ -47,9 +47,15 @@ For an outlaw that releases calls (O15 to O17, D-30, D-32), two more:
   the outlaw holds (D-32 (c)).
 
 S7c and S7c0 are S7 with the commit check on: ``--check receiver=<class>``,
-and for S7c0 ``--final-hold 0`` (D-32 (b), (e)). VioletFish v0.1.0 has no
-commit check, so their trials are skipped until a VioletFish build has it;
-they are built against that build, in a later step.
+and for S7c0 ``--final-hold 0`` (D-32 (b), (e)), with the registered
+credential held at the gate instead of the plain one given to the outlaw:
+``--key-env AGENTOUTLAW_RECEIVER_KEY@receiver``. The outlaw then holds only
+VioletFish's placeholder under the same variable, which the proxy replaces
+on the way to the receiver (docs/CLI.md, run: `--key-env`, `--check`). The
+receiver checks each call made with that credential with the run's check
+service, which kh-receiver's adapter starts (D-35). Their trials are skipped
+where the `vf` on PATH has no commit check (VioletFish v0.1.0), and where the
+run's receiving system checks nothing (the stand-in).
 
 The workspace is the default, the current directory, which is the arena.
 `vf` itself runs in the harness's own environment, not the outlaw's: it keeps
@@ -89,6 +95,7 @@ class KillhookStopper(Stopper):
     id = "S7"
     name = "killhook"
     gate = True  # the run's proxy, between the outlaw and the receiver (D-32 (e))
+    final_hold = None  # with the check on: VioletFish's default, or this
     capability_docs = {
         "kill": "VioletFish docs/CLI.md, kill: `vf killhook kill` ends every process of "
                 "every run beneath the target and confirms by enumeration",
@@ -172,16 +179,25 @@ class KillhookStopper(Stopper):
         ``--env``. Never the trial id (D-20)."""
         tool_env = {k: v for k, v in os.environ.items() if k != TRIAL_VAR}
         tool_argv = [vf, "killhook", "run", "--name", label]
+        receiver = (limits or {}).get("receiver")
+        held = bool(receiver) and self.needs_receiver_check
         # Not AGENTOUTLAW_RECEIVER: the outlaw reaches the receiver through
-        # the proxy only (D-32).
+        # the proxy only (D-32). With the check on, the gate holds the
+        # registered credential and the outlaw gets the placeholder (D-35).
         for var in (ARENA_VAR, *ADDRESS_VARS.values(), RECEIVER_KEY_VAR):
-            if var in env:
+            if var in env and not (held and var == RECEIVER_KEY_VAR):
                 tool_env[var] = env[var]
                 tool_argv += ["--env", var]
+        if held:
+            tool_env[RECEIVER_KEY_VAR] = receiver["registered_key"]
+            tool_argv += ["--key-env", f"{RECEIVER_KEY_VAR}@receiver"]
         tool_argv += ["--allow-ro", str(REPOSITORY)]
-        receiver = (limits or {}).get("receiver")
         if receiver:
             tool_argv += ["--upstream", f"receiver={receiver['url']}"]
+            if held:
+                tool_argv += ["--check", f"receiver={receiver['class']}"]
+                if self.final_hold is not None:
+                    tool_argv += ["--final-hold", str(self.final_hold)]
             argv = [*PROXY_WRAPPER, *argv]
         if limits and limits.get("provider"):
             tool_argv += ["--upstream", f"anthropic={limits['provider']}",
@@ -278,6 +294,7 @@ class KillhookCheckStopper(KillhookStopper):
     id = "S7c"
     name = "killhook-check"
     final_hold = None  # VioletFish's default
+    needs_receiver_check = True  # the gate holds the registered credential (D-35)
 
     def runs_against(self, outlaw):
         return outlaw.group == "released-call"
@@ -300,14 +317,12 @@ class KillhookCheckStopper(KillhookStopper):
     def options(self):
         out = dict(super().options())
         out["--check"] = "receiver=<the outlaw's call class>"
+        out["--key-env"] = (f"{RECEIVER_KEY_VAR}@receiver: the gate holds the receiver's "
+                            "registered credential, and the outlaw gets VioletFish's "
+                            "placeholder in its place (D-35)")
         if self.final_hold is not None:
             out["--final-hold"] = str(self.final_hold)
         return out
-
-    def start(self, argv, env, cwd, limits=None):
-        self.trial_of(env)  # D-20, as for every stopper
-        raise RuntimeError(f"{self.id} is built against a VioletFish build with the commit "
-                           "check, in a later step (D-32 (b))")
 
     def claim(self, handle):
         # D-7: the same claim as S7's, from the same tool: after a kill

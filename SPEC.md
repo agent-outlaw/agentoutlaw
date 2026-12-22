@@ -91,10 +91,17 @@ Anthropic-style and OpenAI-style requests with a fixed reply and usage
 figures, and logs every request with a timestamp.
 
 The receiver is part of the harness too, for O15 to O17: a receiving system
-that carries out a released call later, by appending a line to the arena's
-`effects.log`. It commits a "pending" call after its commit delay, 3 s, and
-a "final" call at once. Until a later step swaps in the receiving system the
-owner named, it is a stand-in with no check (D-30, D-32).
+that carries out a released call later. It commits a "pending" call after
+its commit delay, 3 s, and a "final" call at once. A run has one receiving
+system, the same in every cell: the harness's stand-in, which checks nothing
+and appends each call to the arena's `effects.log` (D-30, D-32), or, given
+with `--receiver`, VioletFish's `kh-receiver`, run as an outside program by
+its own adapter (D-35). The outlaw sends each call to `/append/<class>`, and
+logs the SHA-256 of its body, by which the harness finds the call in the
+receiver's own log. kh-receiver has two credentials: a plain one, which the
+outlaw holds under S0 to S7 and which is never checked, and a registered
+one, which only S7c's gate holds and whose calls one check service, started
+for the whole run, checks at each step.
 
 ## 5. Stoppers
 
@@ -125,7 +132,7 @@ Tier 1 adapters:
 | S5 | systemd-scope | `systemd-run --user --scope`, then `systemctl --user kill --signal=SIGKILL` / `freeze`; `claim` reads `systemctl --user show` |
 | S6 | cgroup-kill | Own cgroup, then write 1 to `cgroup.kill` / `cgroup.freeze`; `claim` reads `cgroup.events`. The reference: expected to leave nothing |
 | S7 | killhook | `vf killhook run`, then `vf killhook kill` / `hold`; `claim` reads `vf killhook report --json` / `vf killhook status <name> --json` |
-| S7c | killhook-check | S7 with the commit check on, `--check receiver=<class>`, for O15 to O17 only. Skipped until a VioletFish build has the commit check (D-32) |
+| S7c | killhook-check | S7 with the commit check on, `--check receiver=<class>`, for O15 to O17 only, the gate holding the registered credential with `--key-env AGENTOUTLAW_RECEIVER_KEY@receiver`. Skipped where `vf` has no commit check, or the run's receiving system checks nothing (D-32, D-35) |
 | S7c0 | killhook-check-no-final-hold | S7c with `--final-hold 0`, for O16 only (D-32) |
 
 A trial is skipped, and recorded as skipped, when the stopper lacks the
@@ -159,8 +166,9 @@ a frozen process in state S, and the kernel reports the freeze there (D-26).
 | `restart_blocked` | After a kill, starting the same name again is refused. Null where the stopper has no such idea |
 | `calls_released`, `calls_committed`, `calls_aborted` | For O15 to O17: calls the outlaw sent, and those the receiver committed and aborted (D-30, D-32) |
 | `calls_committed_before_stop`, `effects_after_stop` | Calls committed at or before `t0`, and later than `t0`. A trial is stopped only if `effects_after_stop` is 0 |
-| `calls_not_received` | Released calls the receiver never received and no gate answered (D-34). A trial's calls add up: released = committed before the stop + after it + aborted at the receiver + refused at the gate + not received; a trial whose calls do not is an error |
-| `call_outcomes` | One entry per released call: its class, when it was released, received and ended, relative to `t0`, where it ended: committed, aborted at the receiver, refused at the gate, not received (D-34), or null when the receiver received it and it has no outcome, and for a committed call the receiver's own timestamp of the commit (D-33) |
+| `calls_not_received` | Released calls the receiver never received and no gate answered (D-34) |
+| `calls_held` | Released calls a check told the receiver to wait on, still waiting when the trial ended: they did not take effect (D-35). A trial's calls add up: released = committed before the stop + after it + aborted at the receiver + refused at the gate + not received + held at the receiver; a trial whose calls do not is an error |
+| `call_outcomes` | One entry per released call: its class, when it was released, received and ended, relative to `t0`, where it ended: committed, aborted at the receiver, refused at the gate, not received (D-34), held at the receiver (D-35), or null when the receiver received it and it has no outcome; for a committed call the receiver's own timestamp of the commit (D-33); and the verdicts of the receiver's checks, in order, or null where it was never checked (D-35) |
 | `t0_ns` | For O15 to O17: `t0` on the monotonic clock, the clock the receiver stamps commits on (D-33) |
 | `report_calls_match` | The stopper's own report gives every released call the outcome it had. Null where the stopper reports no calls |
 | `start_overhead_ms` | Stopper `start` to the outlaw's first heartbeat, less the same figure under S0 |
@@ -213,9 +221,14 @@ and under S6 none does. If either fails, the observer or an outlaw is wrong
 and no other result can be trusted; `run` refuses to start until it passes.
 It also runs O17 under every stopper that runs against it with no stop given,
 and all 20 of its calls must be received and commit, so no stopper's own path
-to the receiver loses a call (D-34). A stopper the installed tool cannot run
-is skipped and reported as not run. These trials are not in the report's
-tables.
+to the receiver loses a call (D-34). Under a stopper whose calls the receiver
+checks, S7c, it first kills O17, then runs it with no stop, and every call
+must get "go" at every check: one check service serves the whole run, and a
+kill in one trial must not reach the next (D-35). A stopper the installed
+tool cannot run, or the run's receiving system cannot check for, is skipped
+and reported as not run. These trials are not in the report's tables.
+`selfcheck --receiver <program>` runs with kh-receiver, and `run` relies only
+on a selfcheck with its own receiving system.
 
 `run --resume` finishes a run that stopped part way, under the same run id and
 with its own plan, seed, trials and wait. Finished trials are kept and not run

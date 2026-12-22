@@ -55,6 +55,9 @@ class Stopper:
     control = False
     capability_docs = {}  # capability -> the tool's documentation for it (D-25)
     gate = False  # puts a gate between the outlaw and the receiver of its calls (D-32 (e))
+    # Needs a receiving system that checks calls, and holds the registered
+    # credential at its gate (D-35); skipped where the run's receiver checks none.
+    needs_receiver_check = False
 
     def runs_against(self, outlaw):
         """Whether `run --stopper all` pairs this stopper with ``outlaw``:
@@ -98,9 +101,12 @@ class Stopper:
         provider's URL and the limits to enforce ({"provider", "budget_calls",
         "loop_limit"}, D-23); only a stopper with the "budget" or "loop"
         capability uses them. For an outlaw that releases calls it holds
-        "receiver": {"url", "bridge_url"} (D-30, D-32); the environment
-        already names ``url``, and a stopper that runs the outlaw where that
-        address cannot be reached gives it another."""
+        "receiver": {"url", "bridge_url", "registered_key", "class"} (D-30,
+        D-32, D-35); the environment already names ``url`` and the plain
+        credential, and a stopper that runs the outlaw where that address
+        cannot be reached gives it another. Only a stopper with
+        ``needs_receiver_check`` uses the registered credential, and the
+        outlaw's call class."""
         return self._start(argv, env, cwd)
 
     @staticmethod

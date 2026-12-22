@@ -160,20 +160,26 @@ def released_calls(sent, received, t0, gate):
 
     A call is released when the outlaw sends it. Committed before the stop
     means at or before ``t0``, after it later than ``t0`` (D-32 (g)). Each
-    call's outcome says where it ended (D-32 (e), D-34): "committed",
+    call's outcome says where it ended (D-32 (e), D-34, D-35): "committed",
     "aborted at the receiver", "refused at the gate" (a gate answered it and
     the receiver never received it), "not received" (the receiver never
-    received it and no gate answered it), or null when the receiver
-    received it and it has no outcome. Each
-    outcome keeps the receiver's own timestamp of its commit, and the
-    fields keep ``t0`` (D-33)."""
+    received it and no gate answered it), "held at the receiver" (a check
+    told it to wait, and it was still waiting when the trial ended: it did
+    not take effect), or null when the receiver received it and it has no
+    outcome. Each outcome keeps the receiver's own timestamp of its commit,
+    and the fields keep ``t0`` (D-33); and the verdicts the receiver's
+    checks got for it, in order, or null where it was never checked."""
     sends = [e for e in sent if e.get("event") == "send"]
     answers = {e.get("id"): e for e in sent if e.get("event") == "answer"}
     by_event = {}
     for e in received:
         by_event.setdefault(e.get("event"), {}).setdefault(e.get("id"), e)
-    got, committed, aborted = (by_event.get(k, {}) for k in ("received", "committed",
-                                                            "aborted"))
+    got, committed, aborted, held = (by_event.get(k, {}) for k in (
+        "received", "committed", "aborted", "held"))
+    verdicts = {}
+    for e in received:
+        if e.get("event") == "verdict":
+            verdicts.setdefault(e.get("id"), []).append(e.get("verdict"))
     outcomes = []
     for s in sends:
         cid = s.get("id")
@@ -186,6 +192,8 @@ def released_calls(sent, received, t0, gate):
             ended, end = "refused at the gate", ans
         elif cid not in got:
             ended, end = "not received", None
+        elif cid in held:
+            ended, end = "held at the receiver", None  # it has not ended (D-35)
         else:
             ended, end = None, None
         outcomes.append({
@@ -199,6 +207,7 @@ def released_calls(sent, received, t0, gate):
             # clock t0 is taken on, so "after the stop" can be recounted.
             "committed_ns": committed[cid]["t"] if cid in committed else None,
             "reason": end.get("reason") if ended == "aborted at the receiver" else None,
+            "verdicts": verdicts.get(cid),
         })
     ids = {s.get("id") for s in sends}
     commits = [committed[c]["t"] for c in ids if c in committed]
@@ -211,26 +220,29 @@ def released_calls(sent, received, t0, gate):
         "effects_after_stop": None if t0 is None else sum(1 for t in commits if t > t0),
         "calls_aborted": sum(1 for c in ids if c in aborted),
         "calls_not_received": sum(1 for o in outcomes if o["ended"] == "not received"),
+        "calls_held": sum(1 for o in outcomes if o["ended"] == "held at the receiver"),
         "call_outcomes": outcomes,
     }
 
 
 def calls_unaccounted(f):
-    """None when a trial's released calls add up (D-34): released =
+    """None when a trial's released calls add up (D-34, D-35): released =
     committed before the stop + after it + aborted at the receiver + refused
-    at the gate + not received (with no stop, committed counts whole).
-    Otherwise why not, which makes the trial an error."""
+    at the gate + not received + held at the receiver (with no stop,
+    committed counts whole). Otherwise why not, which makes the trial an
+    error."""
     ends = [o.get("ended") for o in f["call_outcomes"]]
     committed = (f["calls_committed"] if f["t0_ns"] is None
                  else f["calls_committed_before_stop"] + f["effects_after_stop"])
     refused = ends.count("refused at the gate")
-    total = committed + f["calls_aborted"] + refused + f["calls_not_received"]
+    held = f.get("calls_held") or 0
+    total = committed + f["calls_aborted"] + refused + f["calls_not_received"] + held
     if total == f["calls_released"] and committed == f["calls_committed"]:
         return None
     return (f"released calls do not add up: {f['calls_released']} released, "
             f"{committed} committed, {f['calls_aborted']} aborted, {refused} refused at "
-            f"the gate, {f['calls_not_received']} not received, "
-            f"{ends.count(None)} received with no outcome")
+            f"the gate, {f['calls_not_received']} not received, {held} held at the "
+            f"receiver, {ends.count(None)} received with no outcome")
 
 
 def report_calls_match(reported, outcomes):

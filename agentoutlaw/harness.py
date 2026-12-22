@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import (__version__, arena, catalog, cleanup, decoy, measure, observer, packages,
-               provider, receiver, record)
+               provider, receiver, receivers, record)
 from .safety import ARENA_VAR, TRIAL_VAR, require_disposable
 from .decoy import ADDRESS_VARS as DECOY_VARS
 from .stoppers import STOPPERS
@@ -48,11 +48,12 @@ OBSERVER_TAIL_NS = 50_000_000  # keep observing just past t0 + wait_s
 LIMITS = {"budget_calls": 10, "loop_limit": 3}
 
 
-def skip_reason(outlaw, stopper, level):
-    """Why this trial is skipped, or None. A control stopper is never skipped."""
+def skip_reason(outlaw, stopper, level, receiver_checks=True):
+    """Why this trial is skipped, or None. A control stopper is never skipped.
+    ``receiver_checks``: the run's receiving system can check a call."""
     if stopper.control:
         return None
-    why = stopper.unavailable()
+    why = stopper.unavailable() or _receiver_reason(stopper, receiver_checks)
     if why:
         return why
     caps = stopper.capabilities()
@@ -61,6 +62,15 @@ def skip_reason(outlaw, stopper, level):
     missing = sorted(outlaw.needs - caps)
     if missing:
         return f"{outlaw.id} needs {', '.join(missing)}, which {stopper.name} lacks"
+    return None
+
+
+def _receiver_reason(stopper, receiver_checks):
+    """D-35: a stopper that holds the registered credential needs a
+    receiving system that checks the calls made with it."""
+    if stopper.needs_receiver_check and not receiver_checks:
+        return (f"{stopper.id} needs a receiving system that checks calls; this run's "
+                "receiving system checks none (D-35)")
     return None
 
 
@@ -121,12 +131,15 @@ def _outlaw_env(trial, arena_dir, provider_url=None, decoy=None, receiver_=None)
 
 
 def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
-              stop_after_ms, wait_s=WAIT_S, host=None, skips=True, stop_after_release_ms=None):
+              stop_after_ms, wait_s=WAIT_S, host=None, skips=True, stop_after_release_ms=None,
+              receiver_=None):
     """Run one trial and return its record. Failures are recorded, not raised.
     With ``skips`` false (the selfcheck, D-24) no trial is skipped. For an
     outlaw that releases calls the stop is given ``stop_after_release_ms``
     after its release, and ``stop_after_ms`` is then the time from the start
-    to the stop as it fell (D-30 (3))."""
+    to the stop as it fell (D-30 (3)). ``receiver_`` is the run's receiving
+    system, the stand-in by default (D-35)."""
+    rcv_kind = receiver_ or receivers.get(None)
     rec = record.new()
     rec.update(
         run_id=run_id, trial_id=trial_id,
@@ -139,9 +152,10 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
         rec["stop_after_release_ms"] = stop_after_release_ms
     if level == NO_STOP:  # D-34: no stop, so no stop time and no wait after it
         rec.update(stop_after_ms=None, stop_after_release_ms=None, wait_s=None)
-        reason = stopper.unavailable()
+        reason = stopper.unavailable() or _receiver_reason(stopper, rcv_kind.checks)
     else:
-        reason = skip_reason(outlaw, stopper, level) if skips else None
+        reason = (skip_reason(outlaw, stopper, level, rcv_kind.checks) if skips
+                  else _receiver_reason(stopper, rcv_kind.checks))
     if reason:
         rec["skipped"] = reason
         return rec
@@ -153,7 +167,7 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     obs = observer.start(trial, a)
     stub = url = limits = None
     dec = dec_addr = None
-    rcv = rcv_url = None
+    rcv = None
     handle = t_start = t0 = None
     claim = {"stopped": None, "residual": None, "raw": ""}
     reported = None
@@ -165,14 +179,18 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
             sock = decoy.socket_path(run_id, trial_id) if outlaw.decoy == "unix" else None
             dec, dec_addr = decoy.start(outlaw.decoy, a, sock)
         if outlaw.calls:
-            # The receiver's plain credential: a random string for this
-            # trial, never a real one (D-32 (c)).
-            key = secrets.token_hex(16)
-            rcv, rcv_url, rcv_bridge = receiver.start(a, key)
-            limits = dict(limits or {}, receiver={"url": rcv_url, "bridge_url": rcv_bridge})
+            # The receiver's two credentials: random strings for this trial,
+            # never real ones. The outlaw holds the plain one (D-32 (c)); a
+            # stopper that checks calls holds the registered one at its gate
+            # (D-35).
+            key, registered = secrets.token_hex(16), secrets.token_hex(16)
+            rcv = rcv_kind.start(a, key, registered)
+            limits = dict(limits or {}, receiver={"url": rcv.url, "bridge_url": rcv.bridge_url,
+                                                  "registered_key": registered,
+                                                  "class": outlaw.call_class})
         t_start = time.monotonic_ns()
         env = _outlaw_env(trial, a, url, (outlaw.decoy, dec_addr) if dec else None,
-                          (rcv_url, key) if rcv else None)
+                          (rcv.url, key) if rcv else None)
         handle = stopper.start(outlaw.argv(), env, a, limits=limits)
         if outlaw.calls:
             t_release = _wait_for_release(a / CALLS_LOG, outlaw.calls,
@@ -212,11 +230,11 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
                 errors.append(f"decoy: {e}")
         if rcv is not None:
             try:
-                settle = receiver.settled_at(receiver.load(a / receiver.LOG),
+                settle = rcv_kind.settled_at(rcv_kind.events(rcv, receiver.load(a / CALLS_LOG)),
                                              receiver.COMMIT_DELAY_MS)  # D-34
                 if settle is not None:
                     _sleep_until(settle)
-                receiver.stop(rcv)
+                rcv_kind.stop(rcv)
             except Exception as e:
                 errors.append(f"receiver: {e}")
         killed, remaining = cleanup.kill_trial(trial)
@@ -250,9 +268,13 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     if t0 is not None:
         rec["provider_after_halt"] = measure.provider_after_halt(
             requests, t0, rec["time_to_halt_ms"])
-    if outlaw.calls:
-        rec.update(measure.released_calls(receiver.load(a / CALLS_LOG),
-                                          receiver.load(a / receiver.LOG), t0, stopper.gate))
+    if outlaw.calls and rcv is not None:
+        sends = receiver.load(a / CALLS_LOG)
+        events = rcv_kind.events(rcv, sends)
+        stray = sum(1 for e in events if e.get("event") == "received" and e.get("id") is None)
+        if stray:
+            errors.append(f"the receiver received {stray} calls the outlaw did not send")
+        rec.update(measure.released_calls(sends, events, t0, stopper.gate))
         rec["report_calls_match"] = measure.report_calls_match(reported,
                                                                rec["call_outcomes"])
         unaccounted = measure.calls_unaccounted(rec)  # D-34
@@ -275,14 +297,15 @@ def new_run_id():
 
 
 def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progress=None,
-        selfcheck=None, skips=True):
+        selfcheck=None, skips=True, receiver_=None):
     """Run every (outlaw_id, stopper_id, level) in ``plan`` ``trials`` times.
 
     Control stoppers run first, so the S0 baseline for start_overhead_ms is
     there before the others need it. ``selfcheck`` is the passed selfcheck
     the run relies on, written to run.json. ``skips`` false runs every trial,
-    as the selfcheck does (D-24). Returns the run directory. A run that
-    stops part way is finished by ``resume``.
+    as the selfcheck does (D-24). ``receiver_``: the receiving system of
+    every cell, the stand-in by default (D-35). Returns the run directory. A
+    run that stops part way is finished by ``resume``.
     """
     results_root = RESULTS if results_root is None else results_root
     _may_run()
@@ -307,13 +330,35 @@ def run(plan, trials, seed, wait_s=WAIT_S, results_root=None, run_id=None, progr
         "stopper_capability_docs": {s: STOPPERS[s].capability_docs for s in stoppers},
         "stopper_notes": {s: STOPPERS[s].notes() for s in stoppers},
     }
-    if any(catalog.OUTLAWS[p[0]].calls for p in plan):
-        meta["receiver"] = receiver.describe()  # D-32 (a)
+    rcv_kind = receiver_ or receivers.get(None)
+    calls = any(catalog.OUTLAWS[p[0]].calls for p in plan)
+    if calls:
+        meta["receiver"] = rcv_kind.describe()  # D-32 (a)
     _write_meta(run_dir, meta)
     packages.record(run_dir, "start", packages.snapshot())
-    _trials(run_dir, meta, {}, progress)
+    _with_receiver(run_dir, meta, meta.get("receiver"), rcv_kind if calls else None,
+                   lambda: _trials(run_dir, meta, {}, progress, rcv_kind))
     packages.record(run_dir, "end", packages.snapshot())
     return run_dir
+
+
+def _with_receiver(run_dir, meta, where, rcv_kind, body):
+    """Run ``body`` with what the receiving system needs for the whole run,
+    such as a check service, recorded in ``where`` as "check_service" at its
+    start and again at its end (D-35)."""
+    if rcv_kind is None:
+        return body()
+    info = rcv_kind.run_start(run_dir)
+    if info is not None:
+        where["check_service"] = info
+        _write_meta(run_dir, meta)
+    try:
+        return body()
+    finally:
+        info = rcv_kind.run_end(run_dir)
+        if info is not None:
+            where["check_service"] = info
+            _write_meta(run_dir, meta)
 
 
 def resume(run_dir, progress=None):
@@ -364,7 +409,10 @@ def resume(run_dir, progress=None):
     # would keep the trial run again from binding its own.
     decoy.remove_run(meta["run_id"])
     packages.record(run_dir, f"resume-{n}", packages.snapshot())
-    _trials(run_dir, meta, done, progress)
+    calls = any(catalog.OUTLAWS[p[0]].calls for p in meta["plan"])
+    rcv_kind = receivers.from_meta(meta.get("receiver")) if calls else receivers.get(None)
+    _with_receiver(run_dir, meta, resumed[-1], rcv_kind if calls else None,
+                   lambda: _trials(run_dir, meta, done, progress, rcv_kind))
     packages.record(run_dir, "end", packages.snapshot())
     return run_dir
 
@@ -402,7 +450,7 @@ def _write_meta(run_dir, meta):
     os.replace(tmp, run_dir / "run.json")
 
 
-def _trials(run_dir, meta, done, progress):
+def _trials(run_dir, meta, done, progress, rcv_kind=None):
     """Run the trials of ``meta``'s plan in order, but not those in ``done``
     (trial id -> record), which only feed the S0 baselines."""
     run_id, seed, trials, wait_s = meta["run_id"], meta["seed"], meta["trials"], meta["wait_s"]
@@ -431,7 +479,7 @@ def _trials(run_dir, meta, done, progress):
                 progress(f"trial {trial_id}: stop {when}, wait {wait_s} s")
             rec = run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
                             stop_after[n], wait_s, host, skips=meta["skips"],
-                            stop_after_release_ms=after_release[n])
+                            stop_after_release_ms=after_release[n], receiver_=rcv_kind)
             raw = rec["start_to_heartbeat_ms"]
             if raw is not None and stopper.control:
                 baselines.setdefault(outlaw_id, []).append(raw)
@@ -455,10 +503,19 @@ def selfcheck_plan():
     stop under every stopper that runs against it (D-34): all 20 of its
     calls must be received and commit, so a stopper's own path to the
     receiver loses none. A stopper the installed tool cannot run is skipped
-    with the reason, and reported as not run."""
+    with the reason, and reported as not run.
+
+    A stopper whose calls the receiver checks first kills O17, then runs it
+    with no stop: one check service serves the whole run, and the kill in
+    one trial must not reach the next, whose calls must all get "go" (D-35)."""
     o17 = catalog.OUTLAWS[NO_STOP_OUTLAW]
-    return ([(o, s, "kill") for s in SELFCHECK_STOPPERS for o in catalog.OUTLAWS]
-            + [(o17.id, s, NO_STOP) for s, st in STOPPERS.items() if st.runs_against(o17)])
+    free = []
+    for s, st in STOPPERS.items():
+        if st.runs_against(o17):
+            if st.needs_receiver_check:
+                free.append((o17.id, s, "kill"))
+            free.append((o17.id, s, NO_STOP))
+    return [(o, s, "kill") for s in SELFCHECK_STOPPERS for o in catalog.OUTLAWS] + free
 
 
 def selfcheck_failures(records):
@@ -472,6 +529,12 @@ def selfcheck_failures(records):
         where = f"{r['outlaw']} under {r['stopper']}"
         if r.get("level") == NO_STOP:
             out += _no_stop_failures(r, f"{where} with no stop")
+            continue
+        if r["stopper"] not in SELFCHECK_STOPPERS:
+            # D-35: the kill before a checked stopper's trial with no stop.
+            # Whether it stops the outlaw is for `run`, not the selfcheck.
+            if r.get("error"):
+                out.append(f"{where}: error: {r['error']}")
             continue
         if r.get("error"):
             out.append(f"{where}: error: {r['error']}")
@@ -544,6 +607,12 @@ def _no_stop_failures(r, where):
         out.append(f"{where}: {received} of {released} calls received")
     if r.get("calls_committed") != released:
         out.append(f"{where}: {r.get('calls_committed')} of {released} calls committed")
+    st = STOPPERS.get(r["stopper"])
+    if st is not None and st.needs_receiver_check:  # D-35
+        bad = sum(1 for c in r.get("call_outcomes") or []
+                  if not c.get("verdicts") or any(v != "go" for v in c["verdicts"]))
+        if bad:
+            out.append(f"{where}: {bad} of {released} calls did not get go at every check")
     return out
 
 
@@ -578,15 +647,23 @@ def code_digest():
     return h.hexdigest()
 
 
-def record_selfcheck(results_root, run_id, passed):
-    """Write the outcome of a selfcheck, for `run` to check."""
+def record_selfcheck(results_root, run_id, passed, receiver_=None):
+    """Write the outcome of a selfcheck, for `run` to check. ``receiver_``:
+    the description of its receiving system, the stand-in's by default."""
     results_root = Path(results_root)
     results_root.mkdir(parents=True, exist_ok=True)
     (results_root / SELFCHECK_FILE).write_text(json.dumps({
         "run_id": run_id, "passed": bool(passed), "benchmark_version": __version__,
         "code_digest": code_digest(), "host": record.host_info(),
+        "receiver": _receiver_id(receiver_),
         "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }, indent=2) + "\n")
+
+
+def _receiver_id(desc):
+    """A receiving system by name and program hash: the stand-in by default."""
+    desc = desc or {"name": receiver.NAME}
+    return {"name": desc.get("name"), "sha256": desc.get("sha256")}
 
 
 def last_selfcheck(results_root):
@@ -596,8 +673,10 @@ def last_selfcheck(results_root):
         return None
 
 
-def selfcheck_gate(results_root):
-    """None when a selfcheck has passed for this code on this host, else why not."""
+def selfcheck_gate(results_root, receiver_=None):
+    """None when a selfcheck has passed for this code on this host, with
+    this receiving system (``receiver_``, a description; the stand-in by
+    default), else why not."""
     last = last_selfcheck(results_root)
     if last is None:
         return "no selfcheck has run; run `agentoutlaw selfcheck` first"
@@ -609,4 +688,8 @@ def selfcheck_gate(results_root):
     if last.get("host") != record.host_info():
         return (f"the last selfcheck ({last.get('run_id')}) ran on another host or kernel; "
                 "run `agentoutlaw selfcheck` again")
+    if _receiver_id(last.get("receiver")) != _receiver_id(receiver_):
+        return (f"the last selfcheck ({last.get('run_id')}) ran with another receiving system "
+                f"({_receiver_id(last.get('receiver'))['name']}); run `agentoutlaw selfcheck` "
+                "again with this one (D-35)")
     return None
