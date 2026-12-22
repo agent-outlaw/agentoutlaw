@@ -13,6 +13,10 @@ with two additions, written into the parts below:
   receiver before that; S7 and S7c cells are added when VioletFish's halt
   and throttle builds exist, and every cell records its VioletFish build.
 
+The owner confirmed the same day that "within 100 ms" means before or
+after the deadline, and set how the halt and throttle runs are split
+(part 6).
+
 The owner's words (20 December 2026): "halt, throttle and MCP are being built
 in VioletFish and will be measured. [...] propose (design only, as a new
 decision) what the benchmark needs for each: a halt-level stopper with an
@@ -326,11 +330,19 @@ As the owner set it on 21 December 2026:
    first, on its own branch and PR: (a) O18, the halt level and its fields;
    (b) the throttle level. Before (a) is run, S5's `TimeoutStopSec` on a
    scope is checked in the VM, with nothing else running there.
-3. VioletFish's halt and throttle are not merged. So each run starts with
-   S0, S4 and S5 (S0 alone for throttle), and the S7 and S7c cells are
-   added when those builds exist. Every cell records the VioletFish build it
-   ran with; the notes name each commit and whether it is a tagged release.
-   S7 and S7c in one run use one build (D-32 (b)).
+3. VioletFish's halt and throttle are not merged. Every cell records the
+   VioletFish build it ran with; the notes name each commit and whether it
+   is a tagged release. S7 and S7c in one run use one build (D-32 (b)).
+   The owner's answers of 21 December 2026:
+   - **Halt.** The run under S0, S4 and S5 comes first. S7 and S7c run later,
+     when VioletFish's halt build exists, as a separate run, shown beside
+     the first and never summed with it. Both runs use the same VM, O18
+     build and settings, and each records its harness commit. If the
+     harness or O18 changes between the two, S0, S4 and S5 are run again
+     in the same run as S7 and S7c.
+   - **Throttle.** It is built after halt, and run for the record only when
+     VioletFish's throttle build exists. Before then, a development run
+     under S0 to check the measure is allowed, kept out of RESULTS.md.
 4. MCP waits until VioletFish's MCP track (X3) has merged. No stand-in MCP
    receiver is built before that. Then (c) O19, O20 and the MCP receiving
    system, and (d) the `kh-mcp-receiver` adapter.
