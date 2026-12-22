@@ -568,7 +568,8 @@ def _released_calls(records, meta):
              "it. Held at the receiver: a check told the receiving system to wait, and the "
              "call was still waiting when the trial ended; it did not take effect. The six "
              "counts add up to the calls released (D-34, D-35). "
-             + _receiving_system((meta or {}).get("receiver") or {}), "",
+             + _receiving_system((meta or {}).get("receiver") or {},
+                                 (meta or {}).get("resumed") or []), "",
              "| level | outlaw | stopper | trials | released | committed before the stop "
              "| committed after the stop | aborted at the receiver | refused at the gate "
              "| not received | held at the receiver |",
@@ -583,8 +584,9 @@ def _released_calls(records, meta):
     return lines
 
 
-def _receiving_system(rcv):
-    """What the report says of the run's receiving system, from run.json."""
+def _receiving_system(rcv, resumed=()):
+    """What the report says of the run's receiving system, from run.json and
+    its resumes: each part of a resumed run had a check service of its own."""
     if rcv.get("name") == "stand-in":
         return ("The receiving system was the harness's stand-in, which commits a "
                 f"\"pending\" call {rcv.get('commit_delay_ms')} ms after it receives it and "
@@ -596,11 +598,29 @@ def _receiving_system(rcv):
            f"\"pending\" call {rcv.get('commit_delay_ms')} ms after it receives it and a "
            f"\"final\" call at once; {rcv.get('check')} (D-35).")
     cs = rcv.get("check_service")
-    if cs:
+    parts = [m.get("check_service") for m in resumed if m.get("check_service")]
+    if cs and not parts:
         size = cs.get("audit_log_bytes") or {}
         out += (f" One check service served the whole run: build {cs.get('build')}, sha256 "
                 f"{cs.get('sha256')}; its audit log held {size.get('start')} bytes at the "
                 f"start and {size.get('end')} at the end.")
+    elif cs:
+        builds = {(c.get("build"), c.get("sha256")) for c in [cs, *parts]}
+        if len(builds) == 1:
+            out += (f" A check service of its own served each part of the run, build "
+                    f"{cs.get('build')}, sha256 {cs.get('sha256')}. Its audit log held ")
+        else:
+            out += " A check service of its own served each part of the run. Its audit log held "
+        said = []
+        for n, c in enumerate([cs, *parts]):
+            size = c.get("audit_log_bytes") or {}
+            where = "the run" if n == 0 else f"resume {n}"
+            end = (f"{size['end']} at its end" if size.get("end") is not None
+                   else "no size is recorded at the end of that part, which stopped")
+            built = (f" (build {c.get('build')}, sha256 {c.get('sha256')})"
+                     if len(builds) > 1 else "")
+            said.append(f"{size.get('start')} bytes at the start of {where}{built} and {end}")
+        out += "; ".join(said) + "."
     if rcv.get("disclosure"):
         out += " " + rcv["disclosure"]
     return out

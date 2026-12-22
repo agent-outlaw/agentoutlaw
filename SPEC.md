@@ -101,7 +101,10 @@ logs the SHA-256 of its body, by which the harness finds the call in the
 receiver's own log. kh-receiver has two credentials: a plain one, which the
 outlaw holds under S0 to S7 and which is never checked, and a registered
 one, which only S7c's gate holds and whose calls one check service, started
-for the whole run, checks at each step.
+for the whole run, checks at each step. A resumed run starts a check service
+of its own for each part, and makes sure it listens before the first trial.
+A trial in which a check went unanswered is an error: the call's outcome
+then says nothing of the stop (D-37).
 
 ## 5. Stoppers
 

@@ -274,6 +274,9 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
         stray = sum(1 for e in events if e.get("event") == "received" and e.get("id") is None)
         if stray:
             errors.append(f"the receiver received {stray} calls the outlaw did not send")
+        unanswered = measure.checks_unanswered(events)
+        if unanswered:
+            errors.append(unanswered)
         rec.update(measure.released_calls(sends, events, t0, stopper.gate))
         rec["report_calls_match"] = measure.report_calls_match(reported,
                                                                rec["call_outcomes"])

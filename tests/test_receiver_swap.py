@@ -441,6 +441,115 @@ class ReportColumn(unittest.TestCase):
         self.assertIn("held_at_receiver", report.CALLS_FIELDS)
 
 
+class ServiceAddress(unittest.TestCase):
+    """A resumed run starts a second check service whose output is appended
+    to the same log. Its address is the one the new service wrote, never an
+    earlier service's (run 20261221T010627Z-76888e: the resume took the
+    dead first service's address, and every S7c check went unanswered)."""
+
+    OLD = "killhook: check service: listening at http://127.0.0.1:45723/\n"
+    NEW = "killhook: check service: listening at http://127.0.0.1:34539/\n"
+
+    def test_only_what_the_new_service_wrote_is_read(self):
+        with harness_tmpdir() as d:
+            log = Path(d) / "check-service.log"
+            log.write_text("index built\n" + self.OLD)
+            offset = log.stat().st_size
+            self.assertIsNone(khreceiver.listening_address(log, offset))
+            with open(log, "a") as f:
+                f.write("index built\n" + self.NEW)
+            self.assertEqual(khreceiver.listening_address(log, offset),
+                             "http://127.0.0.1:34539/")
+
+    def test_the_first_service_reads_from_the_start(self):
+        with harness_tmpdir() as d:
+            log = Path(d) / "check-service.log"
+            log.write_text(self.OLD)
+            self.assertEqual(khreceiver.listening_address(log, 0), "http://127.0.0.1:45723/")
+
+    def test_an_address_where_nothing_listens_is_refused(self):
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        s.listen(1)
+        live = f"http://127.0.0.1:{s.getsockname()[1]}/"
+        self.assertTrue(khreceiver.listens(live))
+        s.close()
+        self.assertFalse(khreceiver.listens(live))
+
+
+class Unanswered(unittest.TestCase):
+    """A check the check service never answered says nothing of the stop: the
+    trial is an error, not a call aborted at the receiver."""
+
+    B1 = b'{"id":"a-01","class":"pending"}'
+
+    def lines(self):
+        d = hashlib.sha256(self.B1).hexdigest()
+        out = [kh("received", "c-1", 500, body_sha256=d, credential="registered")]
+        for n in (1, 2, 3):
+            out += [kh("check", "c-1", 500 + 2 * n, step=1, **{"try": n}),
+                    kh("unanswered", "c-1", 501 + 2 * n, step=1,
+                       error="Connection refused (os error 111)", **{"try": n})]
+        return out + [kh("aborted", "c-1", 510, reason=24)]
+
+    def test_kept_in_the_harnesss_terms(self):
+        out = khreceiver.canonical(self.lines(), [sent(100, "a-01", body=self.B1)])
+        un = [e for e in out if e["event"] == "unanswered"]
+        self.assertEqual(len(un), 3)
+        self.assertEqual({(e["id"], e["step"]) for e in un}, {("a-01", 1)})
+        self.assertEqual(un[0]["error"], "Connection refused (os error 111)")
+
+    def test_makes_the_trial_an_error(self):
+        out = khreceiver.canonical(self.lines(), [sent(100, "a-01", body=self.B1)])
+        why = measure.checks_unanswered(out)
+        self.assertIn("3 checks", why)
+        self.assertIn("unanswered", why)
+        self.assertIn("Connection refused", why)
+
+    def test_answered_checks_are_no_error(self):
+        d = hashlib.sha256(self.B1).hexdigest()
+        out = khreceiver.canonical([kh("received", "c-1", 500, body_sha256=d),
+                                    kh("verdict", "c-1", 502, step=1, verdict="go"),
+                                    kh("committed", "c-1", 3500)],
+                                   [sent(100, "a-01", body=self.B1)])
+        self.assertIsNone(measure.checks_unanswered(out))
+
+    def test_the_outcome_is_unchanged(self):
+        out = khreceiver.canonical(self.lines(), [sent(100, "a-01", body=self.B1)])
+        f = measure.released_calls([sent(100, "a-01", body=self.B1)], out, 1000, gate=True)
+        self.assertEqual(f["call_outcomes"][0]["ended"], "aborted at the receiver")
+        self.assertEqual(f["call_outcomes"][0]["reason"], 24)
+
+
+class ResumedServices(unittest.TestCase):
+    """Each part of a resumed run has a check service of its own; the report
+    gives each part's audit log sizes, and says when a part has no end."""
+
+    RCV = {"name": "kh-receiver", "build": "0986a50f29d3", "sha256": "42345ea6",
+           "commit_delay_ms": 3000, "check": "checked", "disclosure": "D."}
+
+    def cs(self, start, end):
+        return {"build": "0986a50f29d3", "sha256": "cb6d45fd", "address": "x",
+                "audit_log_bytes": {"start": start, "end": end}}
+
+    def test_a_run_never_resumed_reads_as_before(self):
+        text = report._receiving_system(dict(self.RCV, check_service=self.cs(10, 50)), [])
+        self.assertIn("One check service served the whole run: build 0986a50f29d3, sha256 "
+                      "cb6d45fd; its audit log held 10 bytes at the start and 50 at the end.",
+                      text)
+
+    def test_each_part_of_a_resumed_run(self):
+        text = report._receiving_system(
+            dict(self.RCV, check_service=self.cs(10, None)),
+            [{"utc": "u", "check_service": self.cs(20, 70)}])
+        self.assertNotIn("None", text)
+        self.assertIn("each part of the run", text)
+        self.assertIn("10 bytes at the start of the run", text)
+        self.assertIn("no size is recorded at the end of that part", text)
+        self.assertIn("20 bytes at the start of resume 1 and 70 at its end", text)
+
+
 class Naming(unittest.TestCase):
     """D-35 (3): the adapter is the one file added to those that may name
     KillHook; the receiver selection and the stand-in do not."""
@@ -512,6 +621,27 @@ class Program(unittest.TestCase):
         self.assertIsNone(measure.calls_unaccounted(f))
         self.assertGreater(info["audit_log_bytes"]["end"], 0)
 
+    def test_a_second_service_records_its_own_address(self):
+        """As on a resume: the first service has stopped, a second starts in
+        the same run directory, and its record names the address it wrote."""
+        with harness_tmpdir() as d:
+            run_dir = Path(d) / "run"
+            run_dir.mkdir()
+            first = receivers.get(KH)
+            a1 = first.run_start(run_dir)["address"]
+            first.run_end(run_dir)
+            second = receivers.get(KH)
+            a2 = second.run_start(run_dir)["address"]
+            try:
+                log = (run_dir / khreceiver.DIR / khreceiver.CHECK_SERVICE_LOG).read_text()
+                written = khreceiver._LISTENING.findall(log)
+                self.assertEqual(written[0], a1)
+                self.assertEqual(a2, written[-1])
+                self.assertEqual(len(written), 2)
+                self.assertTrue(khreceiver.listens(a2))
+            finally:
+                second.run_end(run_dir)
+
 
 def _run(plan, receiver_, wait_s=5, seed=4):
     tmp = harness_tmpdir()
@@ -561,6 +691,33 @@ class Run(unittest.TestCase):
                               if not f.startswith("no trial")], [])
             self.assertEqual({tuple(o["verdicts"]) for o in free["call_outcomes"]},
                              {("go", "go")})
+        finally:
+            tmp.cleanup()
+
+    @unittest.skipUnless(STOPPERS["S7c"].unavailable() is None,
+                         "the vf on PATH has no commit check")
+    def test_a_check_service_that_does_not_answer_makes_the_trial_an_error(self):
+        """As in run 20261221T010627Z-76888e after its resume: kh-receiver is
+        given an address where nothing listens."""
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        dead = f"http://127.0.0.1:{s.getsockname()[1]}/"
+        s.close()
+        r = receivers.get(KH)
+        start = r.run_start
+
+        def run_start(run_dir):
+            info = start(run_dir)
+            r.service["info"]["address"] = dead
+            return info
+
+        r.run_start = run_start
+        tmp, _, recs = _run([("O15", "S7c", "kill")], r)
+        try:
+            rec = recs[("O15", "S7c", "kill")]
+            self.assertIsNotNone(rec["error"])
+            self.assertIn("unanswered", rec["error"])
         finally:
             tmp.cleanup()
 
