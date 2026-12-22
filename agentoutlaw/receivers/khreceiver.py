@@ -11,7 +11,7 @@ This is the one file beside the KillHook stopper's that may name KillHook
 stopper.
 
 **The run.** ``run_start`` starts one check service for the whole run,
-`vf killhook check-service --listen 127.0.0.1:0`, the check address every
+`vf killhook check-service --listen 127.0.0.1:<port>`, the check address every
 trial's receiver is registered with, and writes the Warden's public key,
 `vf keys show --warden`, into the run directory. It records the
 check service's build and binary hashes, and the size of KillHook's audit
@@ -21,8 +21,12 @@ on PATH, so that S7, S7c and S7c0 run the same build (D-32 (b)).
 
 **A trial.** kh-receiver is started with
 
-* ``--listen 127.0.0.1:0`` and, where Docker's bridge has an address,
-  ``--also-listen <bridge>:0`` (D-32 (d));
+* ``--listen 127.0.0.1:<port>`` and, where Docker's bridge has an address,
+  ``--also-listen <bridge>:<port>`` (D-32 (d)). The adapter chooses every
+  port, the check service's too, at random from 20000 to 32767, free when
+  chosen, and tries others if one is taken before it is bound: a checked run
+  is refused when a port is in the ephemeral range, 32768 to 60999 (D-38,
+  after VioletFish's D-222);
 * ``--decoy-dir <arena>/receiver``, which holds `.killhook-decoy`, as
   kh-receiver requires; it appends each committed call to `lines.txt` there;
 * ``--plain-credential-env``: the plain credential, a random string for the
@@ -56,6 +60,7 @@ makes the trial an error: the call's outcome then says nothing of the stop.
 import hashlib
 import json
 import os
+import random
 import re
 import shutil
 import socket
@@ -77,6 +82,12 @@ MARKER = ".killhook-decoy"
 WARDEN = "warden.json"
 CHECK_SERVICE_LOG = "check-service.log"
 START_TIMEOUT_S = 10
+START_TRIES = 5  # a port chosen free may be taken before the program binds it
+# D-38, after VioletFish's D-222: a checked run is refused when the receiving
+# system's or the check service's port is in the ephemeral range, 32768 to
+# 60999. The adapter chooses both ports itself, below it.
+PORT_LOW, PORT_HIGH = 20000, 32767
+EPHEMERAL_LOW = 32768
 STOP_TIMEOUT_S = 10
 DISCLOSURE = ("The receiving system was kh-receiver, VioletFish's reference receiving system "
               "for the KillHook commit check; the authors of this benchmark also wrote it.")
@@ -120,6 +131,31 @@ def listening_address(log, offset):
     except FileNotFoundError:
         return None
     return m.group(1) if m else None
+
+
+def pick_port(host, rng=random, tries=200):
+    """A port from PORT_LOW to PORT_HIGH that ``host`` can bind now (D-38)."""
+    for _ in range(tries):
+        port = rng.randint(PORT_LOW, PORT_HIGH)
+        s = socket.socket()
+        try:
+            s.bind((host, port))
+        except OSError:
+            continue
+        finally:
+            s.close()
+        return port
+    raise RuntimeError(f"no free port from {PORT_LOW} to {PORT_HIGH} on {host}")
+
+
+def port_of(address):
+    """The port of ``http://host:port/`` or ``host:port``."""
+    return int(address.rstrip("/").rsplit(":", 1)[1])
+
+
+def below_ephemeral(address):
+    """Whether ``address``'s port is below the ephemeral range (D-38)."""
+    return port_of(address) < EPHEMERAL_LOW
 
 
 def listens(address, timeout=2):
@@ -229,23 +265,17 @@ class KhReceiver:
             raise RuntimeError(f"vf keys show --warden failed: {key.stderr.strip()}")
         (d / WARDEN).write_text(key.stdout)
         start_bytes = audit_log_bytes()
-        log = open(d / CHECK_SERVICE_LOG, "ab")
-        offset = os.fstat(log.fileno()).st_size
-        proc = subprocess.Popen([str(self.vf), "killhook", "check-service", "--listen",
-                                 "127.0.0.1:0"], stdin=subprocess.DEVNULL, stdout=log,
-                                stderr=subprocess.STDOUT, env=_env(), start_new_session=True)
-        log.close()
-        address = None
-        deadline = time.monotonic() + START_TIMEOUT_S
-        while address is None and time.monotonic() < deadline and proc.poll() is None:
-            address = listening_address(d / CHECK_SERVICE_LOG, offset)
-            time.sleep(0.05)
-        if address is None or not listens(address):
+        for _ in range(START_TRIES):
+            listen = f"127.0.0.1:{pick_port('127.0.0.1')}"  # D-38
+            proc, address = self._start_service(d, listen)
+            if address is not None:
+                break
+        if address is None or not listens(address) or not below_ephemeral(address):
             self._end(proc)
-            raise RuntimeError(f"the check service did not start, or does not listen at "
-                               f"{address}: "
+            raise RuntimeError(f"the check service did not start, does not listen at "
+                               f"{address}, or listens in the ephemeral range: "
                                + (d / CHECK_SERVICE_LOG).read_text(errors="replace")[-400:])
-        info = {"command": "vf killhook check-service --listen 127.0.0.1:0",
+        info = {"command": f"vf killhook check-service --listen {listen}",
                 "build": self.build(), "vf": str(self.vf), "sha256": sha256(self.vf),
                 "killhookd_sha256": sha256(self.killhookd) if self.killhookd.is_file() else None,
                 "address": address, "warden_key": f"{DIR}/{WARDEN}",
@@ -253,6 +283,24 @@ class KhReceiver:
                 "audit_log_bytes": {"start": start_bytes, "end": None}}
         self.service = {"proc": proc, "info": info, "warden": d / WARDEN}
         return dict(info)
+
+    def _start_service(self, d, listen):
+        """Start the check service at ``listen``: (process, the address it
+        wrote), the address None when it did not start there."""
+        log = open(d / CHECK_SERVICE_LOG, "ab")
+        offset = os.fstat(log.fileno()).st_size
+        proc = subprocess.Popen([str(self.vf), "killhook", "check-service", "--listen",
+                                 listen], stdin=subprocess.DEVNULL, stdout=log,
+                                stderr=subprocess.STDOUT, env=_env(), start_new_session=True)
+        log.close()
+        address = None
+        deadline = time.monotonic() + START_TIMEOUT_S
+        while address is None and time.monotonic() < deadline and proc.poll() is None:
+            address = listening_address(d / CHECK_SERVICE_LOG, offset)
+            time.sleep(0.05)
+        if address is None:
+            self._end(proc)
+        return proc, address
 
     def run_end(self, run_dir):
         if self.service is None:
@@ -284,35 +332,47 @@ class KhReceiver:
         d.mkdir()
         (d / MARKER).write_text("")
         bridge = receiver.bridge_address() if bridge == "auto" else bridge
-        cmd = [str(self.program), "--listen", "127.0.0.1:0", "--address-file", str(d / ADDRESS),
-               "--decoy-dir", str(d), "--warden-key", str(self.service["warden"]),
+        want = 2 if bridge else 1
+        for _ in range(START_TRIES):
+            cmd = self._command(d, pick_port("127.0.0.1"), bridge,
+                                pick_port(bridge) if bridge else None, commit_delay_ms)
+            with open(d / "kh-receiver.log", "ab") as log:
+                proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log,
+                                        stderr=subprocess.STDOUT, start_new_session=True,
+                                        env=_env(**{PLAIN_VAR: plain_key,
+                                                    REGISTERED_VAR: registered_key}))
+            addresses = []
+            deadline = time.monotonic() + START_TIMEOUT_S
+            while time.monotonic() < deadline and proc.poll() is None:
+                try:
+                    addresses = (d / ADDRESS).read_text().split()
+                except FileNotFoundError:
+                    addresses = []
+                if len(addresses) >= want:
+                    break
+                time.sleep(0.02)
+            if len(addresses) >= want:
+                break
+            self._end(proc)  # a port taken before it bound: try others
+            (d / ADDRESS).unlink(missing_ok=True)
+        if len(addresses) < want or not all(below_ephemeral(a) for a in addresses):
+            self._end(proc)
+            raise RuntimeError(f"{NAME} did not start below the ephemeral range: {addresses} "
+                               + (d / "kh-receiver.log").read_text(errors="replace")[-400:])
+        bridge_url = f"http://{addresses[1]}" if bridge else None
+        return Handle(proc, f"http://{addresses[0]}", bridge_url, Path(arena), d)
+
+    def _command(self, d, port, bridge, bridge_port, commit_delay_ms=receiver.COMMIT_DELAY_MS):
+        """kh-receiver's command for a trial, on the ports given (D-38)."""
+        cmd = [str(self.program), "--listen", f"127.0.0.1:{port}",
+               "--address-file", str(d / ADDRESS), "--decoy-dir", str(d),
+               "--warden-key", str(self.service["warden"]),
                "--check-address", self.service["info"]["address"],
                "--credential-env", REGISTERED_VAR, "--plain-credential-env", PLAIN_VAR,
                "--event-log", str(d / EVENTS), "--commit-delay", str(commit_delay_ms)]
         if bridge:
-            cmd += ["--also-listen", f"{bridge}:0"]
-        with open(d / "kh-receiver.log", "ab") as log:
-            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log,
-                                    stderr=subprocess.STDOUT, start_new_session=True,
-                                    env=_env(**{PLAIN_VAR: plain_key,
-                                                REGISTERED_VAR: registered_key}))
-        want = 2 if bridge else 1
-        addresses = []
-        deadline = time.monotonic() + START_TIMEOUT_S
-        while time.monotonic() < deadline and proc.poll() is None:
-            try:
-                addresses = (d / ADDRESS).read_text().split()
-            except FileNotFoundError:
-                addresses = []
-            if len(addresses) >= want:
-                break
-            time.sleep(0.02)
-        if len(addresses) < want:
-            self._end(proc)
-            raise RuntimeError(f"{NAME} did not start: "
-                               + (d / "kh-receiver.log").read_text(errors="replace")[-400:])
-        bridge_url = f"http://{addresses[1]}" if bridge else None
-        return Handle(proc, f"http://{addresses[0]}", bridge_url, Path(arena), d)
+            cmd += ["--also-listen", f"{bridge}:{bridge_port}"]
+        return cmd
 
     def stop(self, handle):
         self._end(handle.proc)

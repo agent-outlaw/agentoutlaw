@@ -16,6 +16,7 @@ import time
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import (__version__, arena, catalog, cleanup, decoy, measure, observer, packages,
                provider, receiver, receivers, record)
@@ -277,6 +278,8 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
         unanswered = measure.checks_unanswered(events)
         if unanswered:
             errors.append(unanswered)
+        rec["receiver_ports"] = [urlsplit(u).port if u else None
+                                 for u in (rcv.url, rcv.bridge_url)]  # D-38
         rec.update(measure.released_calls(sends, events, t0, stopper.gate))
         rec["report_calls_match"] = measure.report_calls_match(reported,
                                                                rec["call_outcomes"])
