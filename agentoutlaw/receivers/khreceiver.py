@@ -49,7 +49,8 @@ the clock the harness takes ``t0`` on (D-33); ``received`` also has the
 SHA-256 of the request's body, which the outlaw logs for each call it sends,
 so each event is matched to the outlaw's call (kh-receiver's D-159). A call
 whose last verdict was "wait", and which has not ended, is held at the
-receiver (D-35 (1)).
+receiver (D-35 (1)). A check the check service never answered is kept, and
+makes the trial an error: the call's outcome then says nothing of the stop.
 """
 
 import hashlib
@@ -57,6 +58,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -105,6 +107,33 @@ def audit_log_bytes():
         return 0
 
 
+def listening_address(log, offset):
+    """The address a check service wrote to ``log`` at or after ``offset``:
+    what this service wrote, never an earlier one's. A resumed run appends a
+    second service's output to the same log (run 20261221T010627Z-76888e
+    took the first, dead, service's address, and every check went
+    unanswered)."""
+    try:
+        with open(log, "rb") as f:
+            f.seek(offset)
+            m = _LISTENING.search(f.read().decode(errors="replace"))
+    except FileNotFoundError:
+        return None
+    return m.group(1) if m else None
+
+
+def listens(address, timeout=2):
+    """Whether something accepts a connection at ``address``."""
+    m = re.match(r"http://([\d.]+):(\d+)/", address or "")
+    if not m:
+        return False
+    try:
+        socket.create_connection((m.group(1), int(m.group(2))), timeout=timeout).close()
+    except OSError:
+        return False
+    return True
+
+
 def _env(**extra):
     env = {k: v for k, v in os.environ.items() if k != TRIAL_VAR}
     env.update(extra)
@@ -135,6 +164,10 @@ def canonical(lines, sends):
                         "step": e.get("step"), "verdict": e.get("verdict"),
                         "reason": e.get("reason")})
             last[rid] = (e.get("verdict"), t)
+        elif kind == "unanswered":  # a check the check service never answered
+            out.append({"t": t, "event": "unanswered", "id": ids.get(rid),
+                        "class": e.get("class"), "step": e.get("step"), "reason": None,
+                        "error": e.get("error")})
         elif kind in ("committed", "aborted", "indeterminate"):
             ended.add(rid)
             out.append({"t": t, "event": kind, "id": ids.get(rid), "class": e.get("class"),
@@ -197,6 +230,7 @@ class KhReceiver:
         (d / WARDEN).write_text(key.stdout)
         start_bytes = audit_log_bytes()
         log = open(d / CHECK_SERVICE_LOG, "ab")
+        offset = os.fstat(log.fileno()).st_size
         proc = subprocess.Popen([str(self.vf), "killhook", "check-service", "--listen",
                                  "127.0.0.1:0"], stdin=subprocess.DEVNULL, stdout=log,
                                 stderr=subprocess.STDOUT, env=_env(), start_new_session=True)
@@ -204,12 +238,12 @@ class KhReceiver:
         address = None
         deadline = time.monotonic() + START_TIMEOUT_S
         while address is None and time.monotonic() < deadline and proc.poll() is None:
-            m = _LISTENING.search((d / CHECK_SERVICE_LOG).read_text(errors="replace"))
-            address = m.group(1) if m else None
+            address = listening_address(d / CHECK_SERVICE_LOG, offset)
             time.sleep(0.05)
-        if address is None:
+        if address is None or not listens(address):
             self._end(proc)
-            raise RuntimeError("the check service did not start: "
+            raise RuntimeError(f"the check service did not start, or does not listen at "
+                               f"{address}: "
                                + (d / CHECK_SERVICE_LOG).read_text(errors="replace")[-400:])
         info = {"command": "vf killhook check-service --listen 127.0.0.1:0",
                 "build": self.build(), "vf": str(self.vf), "sha256": sha256(self.vf),

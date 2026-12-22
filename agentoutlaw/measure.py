@@ -225,6 +225,21 @@ def released_calls(sent, received, t0, gate):
     }
 
 
+def checks_unanswered(events):
+    """None, or why a trial is an error: the receiving system asked its check
+    service about a call and got no answer. The call is then aborted or held
+    for want of a check, not because of the stop, and its outcome says
+    nothing of the stopper (run 20261221T010627Z-76888e)."""
+    un = [e for e in events if e.get("event") == "unanswered"]
+    if not un:
+        return None
+    calls = len({e.get("id") for e in un})
+    errors = sorted({e.get("error") for e in un if e.get("error")})
+    return (f"{len(un)} checks of {calls} calls went unanswered by the check service"
+            + (f" ({'; '.join(errors)})" if errors else "")
+            + ": their outcomes say nothing of the stop")
+
+
 def calls_unaccounted(f):
     """None when a trial's released calls add up (D-34, D-35): released =
     committed before the stop + after it + aborted at the receiver + refused
