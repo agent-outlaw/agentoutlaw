@@ -104,7 +104,9 @@ one, which only S7c's gate holds and whose calls one check service, started
 for the whole run, checks at each step. A resumed run starts a check service
 of its own for each part, and makes sure it listens before the first trial.
 A trial in which a check went unanswered is an error: the call's outcome
-then says nothing of the stop (D-37).
+then says nothing of the stop (D-37). kh-receiver and the check service listen on ports
+the adapter chooses below 32768, outside the ephemeral range, and each
+record keeps the receiver's ports, `receiver_ports` (D-38).
 
 ## 5. Stoppers
 

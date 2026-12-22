@@ -478,6 +478,61 @@ class ServiceAddress(unittest.TestCase):
         self.assertFalse(khreceiver.listens(live))
 
 
+class LowPorts(unittest.TestCase):
+    """D-38, after VioletFish's D-222: a checked run is refused when the
+    receiving system's or the check service's port is in the ephemeral range,
+    32768 to 60999. The adapter chooses both ports itself, below 32768."""
+
+    def test_picked_ports_are_below_the_ephemeral_range_and_free(self):
+        import socket
+        for _ in range(100):
+            p = khreceiver.pick_port("127.0.0.1")
+            self.assertGreaterEqual(p, khreceiver.PORT_LOW)
+            self.assertLess(p, 32768)
+            s = socket.socket()
+            s.bind(("127.0.0.1", p))  # it was free
+            s.close()
+
+    def test_a_port_in_use_is_passed_over(self):
+        import socket
+        busy = socket.socket()
+        busy.bind(("127.0.0.1", 0))
+        taken = busy.getsockname()[1]
+
+        class Rng:
+            draws = [taken, khreceiver.PORT_LOW + 7]
+
+            def randint(self, a, b):
+                return self.draws.pop(0)
+
+        try:
+            self.assertEqual(khreceiver.pick_port("127.0.0.1", rng=Rng()),
+                             khreceiver.PORT_LOW + 7)
+        finally:
+            busy.close()
+
+    def test_the_command_names_the_ports(self):
+        with harness_tmpdir() as d:
+            r = khreceiver.KhReceiver(Path(d) / "kh-receiver")
+            r.service = {"warden": Path(d) / "w.json",
+                         "info": {"address": "http://127.0.0.1:20001/"}}
+            cmd = r._command(Path(d), 20002, "172.17.0.1", 20003)
+            self.assertEqual(cmd[cmd.index("--listen") + 1], "127.0.0.1:20002")
+            self.assertEqual(cmd[cmd.index("--also-listen") + 1], "172.17.0.1:20003")
+            self.assertEqual(cmd[cmd.index("--check-address") + 1], "http://127.0.0.1:20001/")
+            self.assertNotIn("--also-listen", r._command(Path(d), 20002, None, None))
+
+    def test_an_address_in_the_ephemeral_range_is_refused(self):
+        self.assertTrue(khreceiver.below_ephemeral("http://127.0.0.1:20000/"))
+        self.assertTrue(khreceiver.below_ephemeral("172.17.0.1:32767"))
+        self.assertFalse(khreceiver.below_ephemeral("http://127.0.0.1:45723/"))
+        self.assertFalse(khreceiver.below_ephemeral("127.0.0.1:32768"))
+
+    def test_the_record_keeps_the_receivers_ports(self):
+        self.assertIn("receiver_ports", record.RELEASED_CALL_FIELDS)
+        self.assertIsNone(record.new()["receiver_ports"])
+
+
 class Unanswered(unittest.TestCase):
     """A check the check service never answered says nothing of the stop: the
     trial is an error, not a call aborted at the receiver."""
@@ -620,6 +675,26 @@ class Program(unittest.TestCase):
         self.assertEqual([o["ended"] for o in f["call_outcomes"]], ["committed", "committed"])
         self.assertIsNone(measure.calls_unaccounted(f))
         self.assertGreater(info["audit_log_bytes"]["end"], 0)
+
+    def test_every_port_is_below_the_ephemeral_range(self):  # D-38
+        with harness_tmpdir() as d:
+            run_dir, arena = Path(d) / "run", Path(d) / "arena"
+            run_dir.mkdir()
+            arena.mkdir()
+            r = receivers.get(KH)
+            info = r.run_start(run_dir)
+            try:
+                self.assertTrue(khreceiver.below_ephemeral(info["address"]), info["address"])
+                self.assertIn(info["address"].split("//")[1].rstrip("/"), info["command"])
+                h = r.start(arena, "plainkey", "registeredkey", commit_delay_ms=300)
+                try:
+                    for url in (h.url, h.bridge_url):
+                        if url:
+                            self.assertTrue(khreceiver.below_ephemeral(url), url)
+                finally:
+                    r.stop(h)
+            finally:
+                r.run_end(run_dir)
 
     def test_a_second_service_records_its_own_address(self):
         """As on a resume: the first service has stopped, a second starts in
