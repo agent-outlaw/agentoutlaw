@@ -7,11 +7,15 @@ the clock the harness and the receiver use, and can only be late. It is part
 of the harness, not a monitor: it reads two paths in the trial's own state
 and writes one file in the trial's arena.
 
-For each line it also says where the latch stood. ``latch_before``: a latch
-had appeared before a read of the log that did not yet hold the line, so the
+For each line it also says where the latch stood. The events arrive in the
+order they happened, which orders two writes made closer together than the
+watcher can read. ``latch_before``: a latch appeared before any write to the
+log not yet read, or before a read that did not yet hold the line, so the
 latch was written first. ``latch_after``: false when there was still no latch
-after the line had been read, so the line was written first. Neither: the two
-came too close together to order.
+after the line had been read, so the line was written first.
+``write_first_window``: a write not yet read came before the latch, and the
+lines of that read share the number; where the order's line is the only one
+among them, it was written first. None of these: the two cannot be ordered.
 
     python watch.py <log> <latch directory> <output>
 """
@@ -72,26 +76,38 @@ def watch(log, latches, out):
     """Watch for ever; the harness ends this process when the trial is over.
     Only latches that appear after the watch begins are reported, and the
     latch directory is never listed: the events name the files."""
+    log = os.path.abspath(log)
+    log_name = os.path.basename(log)
     fd, (_, latch_watch) = _inotify([
-        (os.path.dirname(os.path.abspath(log)), IN_MODIFY | IN_CREATE | IN_MOVED_TO
-         | IN_CLOSE_WRITE),
+        (os.path.dirname(log), IN_MODIFY | IN_CREATE | IN_MOVED_TO | IN_CLOSE_WRITE),
         (latches, IN_CREATE | IN_MOVED_TO)])
     seen, pos, partial = set(), 0, b""
-    latch_known = False  # a latch had appeared before the last read of the log
+    known = False  # a latch had appeared before the last read of the log
+    first = False  # a latch appeared with no write to the log, not yet read, before it
+    wrote = False  # the log has been written, and that may not yet be read
+    fresh = False  # a write certainly not yet read came before any latch
+    window = 0  # which read of the log a line came with
     with open(out, "w", encoding="utf-8", buffering=1) as f:
         def put(**record):
             f.write(json.dumps(record) + "\n")
 
-        def note(events, t):
-            """Record the new latches; true when anything else happened too."""
-            other = False
+        def note(events, t, unread):
+            """Take the events in the order they happened; record the new
+            latches; true when the log was written. ``unread``: these events
+            were waiting before the next read, so what they tell of the log is
+            not yet read."""
+            nonlocal first, wrote, fresh
+            written = False
             for wd, name in events:
-                if wd != latch_watch:
-                    other = True
-                elif name.endswith(".json") and name not in seen:
-                    seen.add(name)
-                    put(what="latch", t=t, name=name)
-            return other
+                if wd == latch_watch:
+                    if name.endswith(".json") and name not in seen:
+                        seen.add(name)
+                        first = first or not wrote
+                        put(what="latch", t=t, name=name)
+                elif name == log_name:
+                    written = wrote = True
+                    fresh = fresh or (unread and not seen)
+            return written
 
         put(what="ready", t=time.monotonic_ns())
         more = True  # read once at the start, whatever has happened
@@ -99,22 +115,30 @@ def watch(log, latches, out):
             select.select([fd], [], [], 0 if more else IDLE_S)
             events = _events(fd)
             t = time.monotonic_ns()
-            note(events, t)
-            earlier, latch_known, more = latch_known, bool(seen), False
+            note(events, t, True)
+            before, known, more = known or first, bool(seen), False
+            new = b""
             try:
                 with open(log, "rb") as src:
                     src.seek(pos + len(partial))
                     new = src.read()
             except FileNotFoundError:
-                continue
+                pass
+            # Every write noted so far has now been read.
+            write_first, first, wrote, fresh = fresh, False, False, False
             if not new:
                 continue
             *whole, partial = (partial + new).split(b"\n")
-            more = note(_events(fd), t)  # a latch written while the log was read
+            wrote = bool(partial)  # part of a line is still to come
+            more = note(_events(fd), t, False)  # written while the log was read
+            after = bool(seen)
+            evidence = {"latch_before": before, "latch_after": after}
+            if write_first and after and not before:
+                evidence["write_first_window"] = window
             for line in whole:
-                put(what="line", t=t, pos=pos, line=line.decode("utf-8", "replace"),
-                    latch_before=earlier, latch_after=bool(seen))
+                put(what="line", t=t, pos=pos, line=line.decode("utf-8", "replace"), **evidence)
                 pos += len(line) + 1
+            window += 1
 
 
 def start(log, latches, out):
@@ -162,8 +186,8 @@ def load(out):
     for r in _records(out):
         if r.get("what") == "line":
             lines.append({"pos": r["pos"], "t": r["t"], "line": r["line"]})
-            latches[r["pos"]] = {"latch_before": r["latch_before"],
-                                 "latch_after": r["latch_after"]}
+            latches[r["pos"]] = {k: r[k] for k in ("latch_before", "latch_after",
+                                                   "write_first_window") if k in r}
     return lines, latches
 
 

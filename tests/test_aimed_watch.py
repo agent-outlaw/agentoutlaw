@@ -2,7 +2,9 @@
 It needs Linux's inotify; the directories are in the system's temporary
 directory, a local file system."""
 
+import contextlib
 import os
+import signal
 import sys
 import tempfile
 import time
@@ -94,6 +96,57 @@ class Watch(unittest.TestCase):
         self.assertEqual(latches[lines[0]["pos"]],
                          {"latch_before": False, "latch_after": False})
         self.assertEqual(watch.latch_names(self.out), ["u+a+r-1.json"])
+
+    @contextlib.contextmanager
+    def held_up(self):
+        """The watcher, the test's own child, stopped while files are written,
+        so that it finds all of it done at once: only the order in which the
+        events happened can tell what came first."""
+        self.settle()
+        os.kill(self.proc.pid, signal.SIGSTOP)
+        os.waitpid(self.proc.pid, os.WUNTRACED)
+        try:
+            yield
+        finally:
+            os.kill(self.proc.pid, signal.SIGCONT)
+
+    def test_written_at_once_the_latch_first(self):
+        self.start()
+        with self.held_up():
+            self.latch("u+a+r-1")
+            self.append("order\n")
+        lines, latches = self.seen(1)
+        self.assertEqual(latches[lines[0]["pos"]], {"latch_before": True, "latch_after": True})
+
+    def test_written_at_once_the_log_first(self):
+        self.start()
+        with self.held_up():
+            self.append("order\n")
+            self.latch("u+a+r-1")
+        lines, latches = self.seen(1)
+        got = latches[lines[0]["pos"]]
+        self.assertEqual((got["latch_before"], got["latch_after"]), (False, True))
+        self.assertIsNotNone(got["write_first_window"])
+
+    def test_a_write_before_the_latch_leaves_the_lines_read_with_it_unsettled(self):
+        self.start()
+        with self.held_up():
+            self.append("verdict\n")
+            self.latch("u+a+r-1")
+            self.append("order\n")
+        lines, latches = self.seen(2)
+        first, second = (latches[line["pos"]] for line in lines)
+        self.assertEqual((first["latch_before"], second["latch_before"]), (False, False))
+        self.assertEqual(first["write_first_window"], second["write_first_window"])
+
+    def test_a_write_to_another_file_of_the_state_is_not_one_to_the_log(self):
+        self.start()
+        with self.held_up():
+            (self.dir / "other").write_text("x")
+            self.latch("u+a+r-1")
+            self.append("order\n")
+        lines, latches = self.seen(1)
+        self.assertEqual(latches[lines[0]["pos"]]["latch_before"], True)
 
     def test_latches_already_there_are_not_the_trials(self):
         self.latch("planted+x+r-0")

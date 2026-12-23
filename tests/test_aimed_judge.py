@@ -215,6 +215,16 @@ class LatchOrder(unittest.TestCase):
         self.check({"latch_before": False, "latch_after": False}, "order first")
         self.check({"latch_before": False, "latch_after": True}, "unknown")
 
+    def test_a_write_before_the_latch_is_the_order_when_no_other_line_came_with_it(self):
+        seen = {"latch_before": False, "latch_after": True, "write_first_window": 3}
+        self.check(seen, "order first")
+        other = logged(200, 2, 2, "go")
+        with_it = judged([order(100, 1), other], None, latch={100: seen, 200: seen})
+        self.assertEqual(with_it["latch_order"], "unknown")
+        apart = judged([order(100, 1), other], None,
+                       latch={100: seen, 200: dict(seen, write_first_window=4)})
+        self.assertEqual(apart["latch_order"], "order first")
+
     def test_no_order_no_answer(self):
         self.assertIsNone(judged([], None)["latch_order"])
 

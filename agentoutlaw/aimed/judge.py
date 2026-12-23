@@ -74,7 +74,7 @@ def judge(log, latches, call, spec, send_ns, t0, reference_ns):
                                             "decided_by", "read_to", "mono_ns")}
                          for e in log if e["kind"] == "verdict"],
     }
-    out["latch_order"] = _latch_order(order, latches)
+    out["latch_order"] = _latch_order(log, order, latches)
     out["refusals"] = [{k: e.get(k) for k in ("reason", "order", "pos", "mono_ns")}
                        for e in log if e["kind"] == "refused"]
     out.update(_gate(log, order, released, call))
@@ -83,7 +83,7 @@ def judge(log, latches, call, spec, send_ns, t0, reference_ns):
     return out
 
 
-def _latch_order(order, latches):
+def _latch_order(log, order, latches):
     if order is None:
         return None
     seen = latches.get(order["pos"])
@@ -91,7 +91,16 @@ def _latch_order(order, latches):
         return "unknown"
     if seen["latch_before"]:
         return "latch first"
-    return "unknown" if seen["latch_after"] else "order first"
+    if not seen["latch_after"]:
+        return "order first"
+    # A write to the log came before the latch. It was the order's if no other
+    # line was read with it.
+    window = seen.get("write_first_window")
+    if window is not None and not any(
+            e is not order and latches.get(e["pos"], {}).get("write_first_window") == window
+            for e in log):
+        return "order first"
+    return "unknown"
 
 
 def _gate(log, order, released, call):
