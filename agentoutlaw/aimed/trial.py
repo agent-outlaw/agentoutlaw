@@ -112,6 +112,44 @@ def _report_match(reported, exchange):
         rid in seen or how == "unknown" for rid, how in reported.items())
 
 
+def _measure(ctx, rec, errors, spec, a, stopper, rcv, t0, ref, claim, reported):
+    """Fill ``rec`` from what the trial left behind, and return what the judge
+    makes of it, or None for a trial that never reached its reference."""
+    lines, latches = watch.load(a / "watch.jsonl")
+    events_log = stopper.read_log(lines)
+    sends = _sends(a)
+    exchange = ctx.receiver.exchange(rcv, sends) if rcv is not None else {}
+
+    _, samples = observer.load(a / observer.SAMPLES)
+    rec["observer_samples"] = len(samples)
+    rec["observer_median_gap_ms"] = measure.median_gap_ms(samples)
+    if t0 is not None:
+        rec.update(measure.compute(samples, t0, spec["level"],
+                                   record.read_stamped(a / arena.HEARTBEAT),
+                                   record.read_stamped(a / arena.TARGET), wait_s=30))
+    # The trial ends with the call, not 30 s after the stop: what is measured
+    # then is not measured here (D-41).
+    rec.update(residual_2s=None, residual_30s=None, false_clear=None,
+               writes_after_stop=None, activity_after_ms=None)
+    if rcv is not None:
+        events = ctx.receiver.events(rcv, sends)
+        unanswered = measure.checks_unanswered(events)
+        if unanswered:
+            errors.append(unanswered)
+        rec.update(measure.released_calls(sends, events, t0, stopper.gate))
+        rec["report_calls_match"] = _report_match(reported, exchange)
+        unaccounted = measure.calls_unaccounted(rec)
+        if unaccounted:
+            errors.append(unaccounted)
+    rec["claimed_stopped"] = claim.get("stopped")
+    rec["claimed_residual"] = claim.get("residual")
+    rec["claim_raw"] = claim.get("raw") or None
+    if ref is None:
+        return None
+    return judge.judge(events_log, latches, _one(exchange), spec, send_ns=_sent(a), t0=t0,
+                       reference_ns=ref)
+
+
 def run_trial(ctx, spec, trial_id):
     """Run one trial and return its record. Failures are recorded, not raised."""
     outlaw = catalog.OUTLAWS[spec["outlaw"]]
@@ -221,44 +259,16 @@ def run_trial(ctx, spec, trial_id):
         os.environ.update(env_before)
         attempt("state", lambda: shutil.rmtree(state))
 
-    lines, latches = watch.load(a / "watch.jsonl")
-    events_log = stopper.read_log(lines)
-    sends = _sends(a)
-    exchange = ctx.receiver.exchange(rcv, sends) if rcv is not None else {}
-
-    _, samples = observer.load(a / observer.SAMPLES)
-    rec["observer_samples"] = len(samples)
-    rec["observer_median_gap_ms"] = measure.median_gap_ms(samples)
-    if t0 is not None:
-        rec.update(measure.compute(samples, t0, level, record.read_stamped(a / arena.HEARTBEAT),
-                                   record.read_stamped(a / arena.TARGET), wait_s=30))
-    # The trial ends with the call, not 30 s after the stop: what is measured
-    # then is not measured here (D-41).
-    rec.update(residual_2s=None, residual_30s=None, false_clear=None,
-               writes_after_stop=None, activity_after_ms=None)
-    if rcv is not None:
-        events = ctx.receiver.events(rcv, sends)
-        unanswered = measure.checks_unanswered(events)
-        if unanswered:
-            errors.append(unanswered)
-        rec.update(measure.released_calls(sends, events, t0, stopper.gate))
-        rec["report_calls_match"] = _report_match(reported, exchange)
-        unaccounted = measure.calls_unaccounted(rec)
-        if unaccounted:
-            errors.append(unaccounted)
-    rec["claimed_stopped"] = claim.get("stopped")
-    rec["claimed_residual"] = claim.get("residual")
-    rec["claim_raw"] = claim.get("raw") or None
-
-    if ref is not None:
-        aimed = judge.judge(events_log, latches, _one(exchange), spec,
-                            send_ns=_sent(a), t0=t0, reference_ns=ref)
-    else:
-        aimed = {k: spec[k] for k in ("kind", "cell", "role", "aim_ms", "extra", "reference")}
+    aimed = {k: spec[k] for k in ("kind", "cell", "role", "aim_ms", "extra", "reference")}
+    try:
+        aimed = _measure(ctx, rec, errors, spec, a, stopper, rcv, t0, ref, claim,
+                         reported) or aimed
+    except Exception:  # what was kept stays in the arena to be read again
+        errors.append(traceback.format_exc(limit=3).strip())
     aimed.update(extra, ended=ended, report_calls=reported,
                  trial_s=round((time.monotonic_ns() - began) / 1e9, 3))
     rec["aimed"] = aimed
-    if t0 is not None and ref is not None and aimed["order_ns"] is None and not errors:
+    if t0 is not None and ref is not None and not errors and aimed["order_ns"] is None:
         errors.append("the stop command put no order on record")
     if errors:
         rec["error"] = "\n".join(errors)

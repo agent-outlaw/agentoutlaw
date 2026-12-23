@@ -107,6 +107,13 @@ class Trial(unittest.TestCase):
         self.assert_left_nothing()
         json.dumps(r)  # the record is writable
 
+    def test_what_cannot_be_read_afterwards_is_an_error_of_that_trial(self):
+        r = self.run_trial(spec("gate", "pending", "kill", "O21", "send", -60), unreadable=True)
+        self.assertIn("cannot read this log", r["error"])
+        self.assertEqual((r["aimed"]["cell"], r["aimed"]["kind"]), ("pending", "gate"))
+        self.assert_left_nothing()
+        json.dumps(r)
+
 
 if __name__ == "__main__":
     unittest.main()

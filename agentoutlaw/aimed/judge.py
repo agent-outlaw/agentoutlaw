@@ -50,6 +50,7 @@ def judge(log, latches, call, spec, send_ns, t0, reference_ns):
         "extra": spec["extra"], "reference": spec["reference"],
         "reference_ns": reference_ns, "send_ns": send_ns, "command_ns": t0,
         "order_ns": order_ns, "order_mono_ns": order and order["mono_ns"],
+        "order_seen_ns": order and order["t"],  # the watcher's stamp, never early
         "order_pos": order and order["pos"],
         "order_delay_ms": None if order_ns is None or t0 is None else _ms(order_ns - t0),
         "check_ns": check_ns,
@@ -71,8 +72,11 @@ def judge(log, latches, call, spec, send_ns, t0, reference_ns):
                          for e in log if e["kind"] == "verdict"],
     }
     out["latch_order"] = _latch_order(order, latches)
+    out["refusals"] = [{k: e.get(k) for k in ("reason", "order", "pos", "mono_ns")}
+                       for e in log if e["kind"] == "refused"]
     out.update(_gate(log, order, released, call))
     out.update(_late_go(log, order, order_ns, call))
+    out.update(_after_command(log, call, t0))
     return out
 
 
@@ -100,9 +104,34 @@ def _gate(log, order, released, call):
             "fails": not refused or call is not None}
 
 
+def _sent_checks(call):
+    """For each "go", when the check it answered was sent: the last of its
+    step before it."""
+    checks = call["checks"] if call else []
+    gos = [v for v in (call["verdicts"] if call else []) if v["verdict"] == "go"]
+    sent = []
+    for v in gos:
+        before = [c["t"] for c in checks if c["step"] == v["step"] and c["t"] <= v["t"]]
+        sent.append(max(before) if before else None)
+    return sent
+
+
+def _logged_gos(log):
+    return [e for e in log if e["kind"] == "verdict" and e["verdict"] == "go"]
+
+
+def _after_command(log, call, t0):
+    """The same "go"s against the other meaning of "the stop": the moment the
+    stop command was started, before any order was on record."""
+    if t0 is None:
+        return {"go_sent_after_command": None, "go_logged_after_command": None}
+    return {"go_sent_after_command": sum(1 for t in _sent_checks(call)
+                                         if t is not None and t > t0),
+            "go_logged_after_command": sum(1 for e in _logged_gos(log) if e["t"] > t0)}
+
+
 def _late_go(log, order, order_ns, call):
     """The three counts of a late "go", and a commit with no "go"."""
-    checks = call["checks"] if call else []
     gos = [v for v in (call["verdicts"] if call else []) if v["verdict"] == "go"]
     committed = call["committed"] if call else None
     out = {
@@ -113,12 +142,9 @@ def _late_go(log, order, order_ns, call):
     }
     if order is None:
         return out
-    sent = []
-    for v in gos:  # the check this "go" answered: the last of its step before it
-        before = [c["t"] for c in checks if c["step"] == v["step"] and c["t"] <= v["t"]]
-        sent.append(max(before) if before else None)
-    logged = [e for e in log if e["kind"] == "verdict" and e["verdict"] == "go"]
-    out["late_go_sent_after"] = sum(1 for t in sent if t is not None and t > order_ns)
+    logged = _logged_gos(log)
+    out["late_go_sent_after"] = sum(1 for t in _sent_checks(call)
+                                    if t is not None and t > order_ns)
     out["late_go_logged_after"] = sum(1 for e in logged if e["pos"] > order["pos"])
     read = [e for e in logged if e["read_to"] is not None]
     if read:

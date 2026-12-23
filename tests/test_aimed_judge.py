@@ -115,6 +115,32 @@ class LateGo(unittest.TestCase):
         self.assertEqual(got["late_go_read_past"], 1)
 
 
+class BothStops(unittest.TestCase):
+    """The stop command started, and the order on record (item 6)."""
+
+    def test_go_checks_counted_against_the_command_as_well(self):
+        c = call(committed=None)
+        log = [release(0, 1), logged(100, 5, 1, "go"), order(200, 3010),
+               logged(300, 3012, 2, "go")]
+        got = judged(log, c, t0=2990)
+        self.assertEqual((got["go_sent_after_command"], got["go_logged_after_command"]), (1, 1))
+        self.assertEqual((got["late_go_sent_after"], got["late_go_logged_after"]), (0, 1))
+
+    def test_the_watchers_stamp_is_kept_beside_the_builds_own_time(self):
+        entry = order(200, 3012)
+        entry["mono_ns"] = at(3010)
+        got = judged([release(0, 1), entry], call())
+        self.assertEqual((got["order_ns"], got["order_seen_ns"]), (at(3010), at(3012)))
+
+
+class Refusals(unittest.TestCase):
+    def test_each_refusal_in_the_log_is_kept_with_its_reason_and_order(self):
+        got = judged([order(0, 1), release(100, 2), refused(200, 3)], None, sp=spec(
+            "pending", "send", "gate"))
+        self.assertEqual(got["refusals"], [{"reason": "latched_after_release", "order": "o-1",
+                                            "pos": 200, "mono_ns": None}])
+
+
 class GateFailure(unittest.TestCase):
     """The owner's rule for run B: a call released after the order fails when
     it is not refused afterwards, or is received, or commits."""

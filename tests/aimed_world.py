@@ -69,9 +69,11 @@ class Receiver:
 class Stopper(KillhookCheckStopper):
     """S7c's log reading and state, over a fake run."""
 
-    def __init__(self, commit_delay_ms=300, send_after_ms=400, silent=False, broken=False):
+    def __init__(self, commit_delay_ms=300, send_after_ms=400, silent=False, broken=False,
+                 unreadable=False):
         self.delay, self.send_after = commit_delay_ms, send_after_ms
         self.silent, self.broken = silent, broken
+        self.unreadable = unreadable
         self.ordered = None  # "kill" or "hold"
         self.cleaned, self.states = 0, []
 
@@ -148,6 +150,11 @@ class Stopper(KillhookCheckStopper):
         latch = handle.state / "latches" / "u+ao-fake+r-00000001.json"
         latch.with_suffix(".tmp").write_text("{}")
         os.rename(latch.with_suffix(".tmp"), latch)
+
+    def read_log(self, lines):
+        if self.unreadable:
+            raise ValueError("cannot read this log")
+        return super().read_log(lines)
 
     def claim(self, handle):
         return {"stopped": True, "residual": 0, "raw": "fake"}
