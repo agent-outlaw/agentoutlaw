@@ -2,7 +2,7 @@
 
 Written on 23 December 2026, after the run ended, from the run's records, its arenas, the Warden's audit log and the VM's state. All times are UTC.
 
-**The 30-trial table of the released-call outlaws** (O15 to O17) against every stopper, at kill and hold, seed 1, with the full 30 s wait, and kh-receiver as the receiving system of every cell (D-35). **The authors of this benchmark also wrote kh-receiver and KillHook.** It is not on the results page (RESULTS.md): the owner recounts it first.
+**The 30-trial table of the released-call outlaws** (O15 to O17) against every stopper, at kill and hold, seed 1, with the full 30 s wait, and kh-receiver as the receiving system of every cell (D-35). **The authors of this benchmark also wrote kh-receiver and KillHook.** The owner recounted it: it matches every cell. It was then added to the results page (RESULTS.md), on 23 December 2026.
 
 ## What ran
 
