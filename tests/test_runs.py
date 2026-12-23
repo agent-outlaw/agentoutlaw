@@ -124,6 +124,28 @@ class CommittedRuns(unittest.TestCase):
             self.assertNotIn(b"\r", (kept / "receipt.json").read_bytes())
             self.assertTrue((kept / report.HEADLINE_WITHOUT_FLAGGED).is_file())
 
+    def test_add_keeps_an_analysis_added_after_a_run_with_its_hash(self):
+        rc = receipts()
+        try:
+            rc.main_commits(REPO)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("the git history is not here")
+        with harness_tmpdir() as tmp:
+            src = Path(tmp) / "copy" / "results" / "20261201T000000Z-aaaaaa"
+            src.mkdir(parents=True)
+            r = record.new()
+            r.update(run_id=src.name, trial_id="000-O00-S0-kill", outlaw="O00",
+                     stopper="S0", level="kill", wait_s=30)
+            record.append(src / "trials.jsonl", r)
+            (src / "run.json").write_text(json.dumps({"run_id": src.name}), encoding="utf-8")
+            (src / "analysis-after-run.md").write_bytes(b"# Analysis added after the run\n")
+            runs = Path(tmp) / "runs"
+            runs.mkdir()
+            rc.add([src.parent], runs=runs, repo=REPO)
+            kept = runs / src.name
+            self.assertEqual(receipt(kept)["files"]["analysis-after-run.md"],
+                             sha256(src / "analysis-after-run.md"))
+
     def test_results_page_is_generated_from_the_published_run(self):
         spec = importlib.util.spec_from_file_location("results", RUNS / "results.py")
         res = importlib.util.module_from_spec(spec)

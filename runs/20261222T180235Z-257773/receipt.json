@@ -1,0 +1,17 @@
+{
+  "run_id": "20261222T180235Z-257773",
+  "copied_from": [
+    "~/agentoutlaw-khtable2/results/20261222T180235Z-257773"
+  ],
+  "role": "selfcheck",
+  "code": {
+    "digest": "3c86c5b96eee7c97eee63e04717214e7f015a9de3c5d11491cdf8b325a5af899",
+    "commit": "b0a7b3af9f8a464fd9b8b4cde24739f991982b4a",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "8f4c1f85b841a0c10fe72fa7ca56a2039933bcd384b52cdfdcf0c18d15b83764",
+    "run.json": "70f71bb14c7a5c7d9f3793fbfd8ffce2530ad87de23ed6e303169b91a044a9e4",
+    "packages.json": "111a05403b32df89ae69ff9e86679a5a54981f2b918a44844056f8720e400015"
+  }
+}

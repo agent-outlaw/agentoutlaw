@@ -55,6 +55,7 @@ are not the benchmark's results.
 | `run.json` | The run's settings: seed, plan, host, stopper options, and the selfcheck that cleared it |
 | `notes.md` | Only for some runs: notes written by hand at the time, about events the records cannot show |
 | `gaps.json` | Only for some runs: each trial's largest gap between observer samples, written from the arenas by `agentoutlaw gaps` (D-27) |
+| `analysis-after-run.md` | Only for some runs: an analysis added after the run, by a script in `checks/`. Not part of the harness's records or report |
 | `receipt.json` | The SHA-256 of every file kept, where the run was copied from, its role and its code |
 | `report.md`, `report.csv`, `headline.csv` | The report that today's report code makes of `trials.jsonl` |
 | `headline-without-flagged.csv` | Only with a `gaps.json`: the headline figures without the trials it flags (D-27) |
