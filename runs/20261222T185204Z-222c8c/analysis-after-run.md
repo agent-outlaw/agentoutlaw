@@ -1,6 +1,6 @@
 # Analysis added after the run: 20261222T185204Z-222c8c
 
-Not part of the harness's records or report. Printed by `checks/released_call_analysis.py` (sha256 `f5853b28d20ca648`) from the run's records, its arenas and the Warden's audit log.
+Not part of the harness's records or report. Printed by `checks/released_call_analysis.py` (sha256 `6e22493d8d4bd7c9`) from the run's records, its arenas and the Warden's audit log.
 
 ## VioletFish's reported calls against the receiver's log
 
@@ -54,6 +54,28 @@ Audit log entries, in the order written:
 | call_checked | 06:03:11.062 | go |
 | call_outcome | 06:03:11.062 |  |
 | order | 06:03:11.070 | hold |
+
+## The 7 calls whose first verdict was not "go"
+
+Times are in ms after the trial's stop order was issued; negative is before it.
+
+| Trial | Call | Check sent | Answered | Waited | Verdict | Reason |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1569-O17-S7c-kill | c-63f9efe0 | -139 | 39 | 178 | abort | 20 |
+| 1569-O17-S7c-kill | c-1bac4d37 | -138 | 13 | 151 | abort | 20 |
+| 1569-O17-S7c-kill | c-7e0bfb76 | -134 | 27 | 161 | abort | 20 |
+| 1596-O17-S7c-hold | c-0ba35285 | -123 | 10 | 133 | wait |  |
+| 1596-O17-S7c-hold | c-c7444ac4 | -124 | 32 | 156 | wait |  |
+| 1596-O17-S7c-hold | c-088ea9e1 | -123 | 45 | 168 | wait |  |
+| 1596-O17-S7c-hold | c-ea1cab2f | -124 | 20 | 144 | wait |  |
+
+## How long a first check waited for its answer
+
+| Outlaw | Checks | Median ms | Largest ms |
+| --- | --- | --- | --- |
+| O15 | 60 | 10 | 24 |
+| O16 | 108 | 10 | 18 |
+| O17 | 1200 | 102 | 249 |
 
 ## The 12 calls not received
 

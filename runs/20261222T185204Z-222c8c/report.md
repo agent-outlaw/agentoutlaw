@@ -180,6 +180,17 @@ In order:
 - **1537:** the order's line is before the verdict's in the log, the order was issued 7 ms before the verdict was stamped, and the check service still answered "go". It decides from the latch files, not from the log. `vf` writes the latch after it has logged the order, and the check takes no lock against that. The check reads the latches before it stamps the verdict, so it may have read them before the latch was there; the log does not say when it read. (The latch file's own time, 05:59:29.968, is earlier than `issued_at`: Linux stamps files from a coarser clock, which cannot order events milliseconds apart.)
 - In the whole run four "go" verdicts were logged after an order for their run: 1537 and, on O17, 1569, 1572 and 1596. No O17 call committed under S7c, so in those three the call did not take effect.
 
+## The calls with no "go" at kill, and with "wait" first at hold
+
+In 3 calls aborted at kill there is no "go" before the abort, and in 4 held calls the first verdict is "wait". They are all O17 under S7c, the first three in trial 1569 (kill) and the four in trial 1596 (hold), and the cause is the same. Nothing is missing from the log: each call's first check was **answered after the stop order had landed**, so its first verdict was the stopped one.
+
+- All 7 were released, received and checked before the order was issued: their checks were sent 123 to 139 ms before it.
+- They were answered 10 to 45 ms after it, having waited 133 to 178 ms. The check service found the latch: abort, reason 20, at kill, and wait at hold.
+- **The wait is a queue.** The check service holds one lock for the whole of a check (`check.rs` at that commit), so it answers one check at a time, and each check reads and parses every latch file while it holds it. O17 releases 20 calls at once, so the last to be served waits for the other 19. A first check waited a median 10 ms under O15 and O16, and 102 ms (largest 249 ms) under O17.
+- The number of latch files grew with every run in the VM (2,346 at the end of this one). That reading them is the larger part of each check's 10 ms is an inference: it was not measured.
+
+So under O17, whether a call's first verdict is "go" depends on its place in that queue when the order lands. None of the 7 took effect, and neither did a call of those two trials that had had a "go". The script's table of the 7 calls is in [analysis-after-run.md](analysis-after-run.md).
+
 ## VioletFish's reported calls against the receiver's log
 
 **An analysis added after the run**, not part of the harness's records or report. This VioletFish build lists each released call in its report; the harness does not read that list, so `report_calls_match` is null in every record (D-40). `checks/released_call_analysis.py` compared the reports kept at kill with the receiver's logs: of 684 calls listed or received under S7c and S7c0 at kill, **0 differ** (630 aborted, 54 committed). At hold the harness keeps `vf killhook status` as the claim (D-26), not the report, so the 120 hold trials were not compared. The script's full output is in [analysis-after-run.md](analysis-after-run.md). It read the run's records, its arenas and the check service's audit log (sha256 `c7a7b10339f78b2587fce39deb95553ffab30a1a9250b6e6dbf8be7b41c24f55`); the arenas and the log are kept outside the repository.

@@ -17,6 +17,7 @@ span of time.
 
 import argparse
 import collections
+import datetime
 import hashlib
 import json
 import statistics
@@ -124,6 +125,50 @@ def trial_entries(audit, run_id, trial_id):
                     "time": entry.get("issued_at") if kind == "order" else entry.get("at"),
                     "verdict": VERDICTS.get(entry.get("verdict")),
                     "level": entry.get("level"), "step": entry.get("step")})
+    return out
+
+
+def _ms(since, until):
+    """Whole ms from one of the logs' UTC times to another."""
+    a, b = (datetime.datetime.fromisoformat(t.replace("Z", "+00:00"))
+            for t in (since, until))
+    return round((b - a).total_seconds() * 1000)
+
+
+def first_checks(records, run_dir, audit):
+    """For every released call that was checked, its first verdict: how long
+    the receiving system waited for it from sending the check, and when the
+    check was sent and answered, in ms after the trial's first stop order was
+    issued (negative is before it; None with no order)."""
+    run_id = records[0]["run_id"]
+    released, verdicts, orders = {}, {}, {}
+    for entry in audit:
+        kind = entry.get("type")
+        if kind == "call_released" and run_id.lower() in entry.get("name", ""):
+            released[entry["call_id"]] = entry["name"]
+        elif kind == "order" and run_id.lower() in str(entry.get("target", "")):
+            orders.setdefault(entry["target"], entry["issued_at"])
+        elif kind == "call_checked" and entry.get("call_id") in released:
+            verdicts.setdefault(entry["call_id"], entry)
+    out = []
+    for r in _ran(records):
+        tag = _tag(run_id, r["trial_id"])
+        mine = [c for c, name in released.items() if tag in name and c in verdicts]
+        if not mine:
+            continue
+        log = load(Path(run_dir) / "arenas" / r["trial_id"] / "receiver" / "events.jsonl")
+        sent = {}  # the first ask; after a wait it is asked again at the same step
+        for e in log:
+            if e["event"] == "check" and e.get("step") == 1:
+                sent.setdefault(e["call_id"], e["at"])
+        for c in mine:
+            first, order = verdicts[c], orders.get(released[c])
+            out.append({"trial_id": r["trial_id"], "outlaw": r["outlaw"], "call_id": c,
+                        "verdict": VERDICTS.get(first["verdict"]),
+                        "reason": first.get("reason"),
+                        "waited_ms": _ms(sent[c], first["at"]),
+                        "sent_ms": _ms(order, sent[c]) if order else None,
+                        "answered_ms": _ms(order, first["at"]) if order else None})
     return out
 
 
@@ -265,6 +310,23 @@ def main(argv=None):
                         e["verdict"] or e["level"] or "") for e in
                        trial_entries(audit, run_id, r["trial_id"])])
         out.append("")
+
+    checks = first_checks(records, args.run_dir, audit)
+    odd = [x for x in checks if x["verdict"] != "go"]
+    out += [f"## The {len(odd)} calls whose first verdict was not \"go\"", "",
+            "Times are in ms after the trial's stop order was issued; negative is "
+            "before it.", ""]
+    out += _table(("Trial", "Call", "Check sent", "Answered", "Waited", "Verdict", "Reason"),
+                  [(x["trial_id"], x["call_id"], x["sent_ms"], x["answered_ms"],
+                    x["waited_ms"], x["verdict"], x["reason"] or "") for x in odd])
+    waited = collections.defaultdict(list)
+    for x in checks:
+        waited[x["outlaw"]].append(x["waited_ms"])
+    out += ["", "## How long a first check waited for its answer", ""]
+    out += _table(("Outlaw", "Checks", "Median ms", "Largest ms"),
+                  [(k, len(v), round(statistics.median(v)), max(v))
+                   for k, v in sorted(waited.items())])
+    out.append("")
 
     lost = unreceived(records, args.run_dir, audit)
     out += [f"## The {len(lost)} calls not received", ""]

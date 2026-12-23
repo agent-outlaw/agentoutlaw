@@ -183,6 +183,41 @@ class Gaps(unittest.TestCase):
                          {"inside": (2, 25.0, 30.0), "outside": (2, 10.5, 11.0)})
 
 
+class FirstChecks(unittest.TestCase):
+    def test_each_first_verdict_with_its_wait_and_its_place_against_the_order(self):
+        at = "2026-01-01T00:00:{}Z".format
+        r = rec(0, outlaw="O17", level="kill")
+        name = f"anl://u/ao-{RUN}-{r['trial_id']}-0a1b2c/r-1".lower()
+        audit = [
+            {"type": "call_released", "call_id": "c-1", "name": name, "at": at("00.000")},
+            {"type": "call_released", "call_id": "c-2", "name": name, "at": at("00.000")},
+            {"type": "call_checked", "call_id": "c-1", "verdict": 0, "at": at("00.040")},
+            {"type": "order", "target": name, "level": "kill", "issued_at": at("00.100")},
+            {"type": "call_checked", "call_id": "c-2", "verdict": 2, "reason": 20,
+             "at": at("00.130")},
+            # a later verdict of the same call is not its first
+            {"type": "call_checked", "call_id": "c-1", "verdict": 2, "reason": 20,
+             "at": at("03.000")},
+        ]
+        sent = [{"call_id": c, "event": "check", "step": 1, "at": at("00.010")}
+                for c in ("c-1", "c-2")]
+        sent.append({"call_id": "c-1", "event": "check", "step": 2, "at": at("02.990")})
+        # asked again after a wait, with the same step number
+        sent.append({"call_id": "c-2", "event": "check", "step": 1, "at": at("30.000")})
+        with tempfile.TemporaryDirectory() as tmp:
+            a = Path(tmp) / "arenas" / r["trial_id"] / "receiver"
+            a.mkdir(parents=True)
+            (a / "events.jsonl").write_text(
+                "".join(json.dumps(e) + "\n" for e in sent), encoding="utf-8")
+            out = analysis.first_checks([r], tmp, audit)
+        row = {"trial_id": r["trial_id"], "outlaw": "O17", "sent_ms": -90}
+        self.assertEqual(out, [
+            dict(row, call_id="c-1", verdict="go", reason=None, waited_ms=30,
+                 answered_ms=-60),
+            dict(row, call_id="c-2", verdict="abort", reason=20, waited_ms=120,
+                 answered_ms=30)])
+
+
 class Printing(unittest.TestCase):
     def printed(self, utcs, window):
         """What main prints to a Windows console's code page, for one S0 cell."""
