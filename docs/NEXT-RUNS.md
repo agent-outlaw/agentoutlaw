@@ -2,8 +2,8 @@
 
 Written 23 December 2026 for the owner, before any code or test.
 **Accepted by the owner the same day**: questions 1 to 10 at the end as
-recommended. Question 11, the order of this work against D-36, had no
-recommendation and is not yet answered.
+recommended, and 11 answered. The harness for runs A and B is built first,
+ahead of D-36's halt and throttle.
 
 The owner asked for one design of five runs that follow the released-call
 table (run `20261222T185204Z-222c8c`), and of what every later run records.
@@ -148,12 +148,17 @@ released within a few milliseconds of being sent, and `vf` takes about 10 ms to
 get its order on record (trial 1537). So the command starts before the send
 (question 5).
 
-**Fails when** a call's release entry follows the order's in the log, or such a
-call commits. **Records** both positions and both times, and whether the
+**Fails when** a call whose release entry follows the order's in the log is not
+refused afterwards, or is received by the receiver, or commits (the owner's
+rule, 23 December). "Refused afterwards" is the gate's `call_refused` entry for
+it, later in the log. **Records** both positions and both times, and whether the
 receiver got the call after the order.
 
 **Builds.** The patched build, and 0986a50 too (question 5): there a kill has a
-gap for a call released between the order and its latch.
+gap for a call released between the order and its latch. That pass is labelled
+as measuring the gap as it was; failures there are expected and reported.
+0986a50 writes no `call_refused` entry, so every release after an order fails
+there.
 
 ## D. Ending a hold
 
@@ -270,8 +275,12 @@ From reading the code; none of it is observed.
 
 - The gate reads the latches and then logs the release, with nothing holding the
   two together, on every build read. So B can see a release logged just after an
-  order, latch-first or not. The check still reads the latch, so such a call
-  aborts or waits; if the hold is later reset, it commits.
+  order, latch-first or not. VioletFish confirmed this from its code on 23
+  December; it has not been observed. A checked call still meets the check; one
+  on a route that is not checked goes out. The adopted fix: the gate reads the
+  latches again after it logs the release, and refuses the call, with a
+  `call_refused` entry, if it finds one. It covers hold and kill on a latch-first
+  build, not halt.
 - The check service answers one check at a time (seen in the table run under
   O17). Nothing here changes that.
 
@@ -293,7 +302,17 @@ For 1 to 10 the recommendation was the design as written. The owner's answer on
   in the question. This is the second exception to "never signal a process
   without this trial's id", after D-35 (a).
 - 10: yes, both VioletFish entries are asked for.
-- 11: **open**; no recommendation was written.
+- 11: yes. "Build the harness for runs A and B now, on a new branch,
+  test-first, ahead of D-36's halt and throttle." The owner's recount of the
+  released-call table is done and matches every cell.
+
+Given with that answer:
+
+- Both VioletFish entries are accepted, and the fix for the late release below
+  is adopted.
+- A pilot runs first, and the real time per trial is reported before any full
+  pass.
+- No monitor inside the VM during a pass.
 
 The questions as asked:
 
