@@ -1,0 +1,176 @@
+"""Stamps each line of a log, and each new latch file, as it appears (D-41).
+
+The tool measured writes no time of writing into its log on the build of the
+first table, so the harness takes its own: a child process of the harness's
+waits on Linux's inotify and reads what arrived. A stamp is CLOCK_MONOTONIC,
+the clock the harness and the receiver use, and can only be late. It is part
+of the harness, not a monitor: it reads two paths in the trial's own state
+and writes one file in the trial's arena.
+
+For each line it also says where the latch stood. ``latch_before``: a latch
+had appeared before a read of the log that did not yet hold the line, so the
+latch was written first. ``latch_after``: false when there was still no latch
+after the line had been read, so the line was written first. Neither: the two
+came too close together to order.
+
+    python watch.py <log> <latch directory> <output>
+"""
+
+import ctypes
+import json
+import os
+import select
+import signal
+import struct
+import subprocess
+import sys
+import time
+
+IN_MODIFY = 0x00000002
+IN_CLOSE_WRITE = 0x00000008
+IN_MOVED_TO = 0x00000080
+IN_CREATE = 0x00000100
+IN_NONBLOCK = 0o4000
+IN_CLOEXEC = 0o2000000
+IDLE_S = 0.5  # a safety net: everything that matters raises an event
+EVENT = struct.Struct("iIII")  # wd, mask, cookie, name length
+START_TIMEOUT_S = 10
+
+
+def _inotify(paths_and_masks):
+    """An inotify descriptor and the watch of each path."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.inotify_init1(IN_NONBLOCK | IN_CLOEXEC)
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "inotify_init1")
+    watches = []
+    for path, mask in paths_and_masks:
+        wd = libc.inotify_add_watch(fd, os.fsencode(path), mask)
+        if wd < 0:
+            raise OSError(ctypes.get_errno(), f"inotify_add_watch {path}")
+        watches.append(wd)
+    return fd, watches
+
+
+def _events(fd):
+    """Every event waiting, as (watch, file name)."""
+    out = []
+    while True:
+        try:
+            data = os.read(fd, 65536)
+        except BlockingIOError:
+            return out
+        at = 0
+        while at < len(data):
+            wd, _, _, size = EVENT.unpack_from(data, at)
+            at += EVENT.size
+            out.append((wd, data[at:at + size].rstrip(b"\0").decode("utf-8", "replace")))
+            at += size
+
+
+def watch(log, latches, out):
+    """Watch for ever; the harness ends this process when the trial is over.
+    Only latches that appear after the watch begins are reported, and the
+    latch directory is never listed: the events name the files."""
+    fd, (_, latch_watch) = _inotify([
+        (os.path.dirname(os.path.abspath(log)), IN_MODIFY | IN_CREATE | IN_MOVED_TO
+         | IN_CLOSE_WRITE),
+        (latches, IN_CREATE | IN_MOVED_TO)])
+    seen, pos, partial = set(), 0, b""
+    latch_known = False  # a latch had appeared before the last read of the log
+    with open(out, "w", encoding="utf-8", buffering=1) as f:
+        def put(**record):
+            f.write(json.dumps(record) + "\n")
+
+        def note(events, t):
+            """Record the new latches; true when anything else happened too."""
+            other = False
+            for wd, name in events:
+                if wd != latch_watch:
+                    other = True
+                elif name.endswith(".json") and name not in seen:
+                    seen.add(name)
+                    put(what="latch", t=t, name=name)
+            return other
+
+        put(what="ready", t=time.monotonic_ns())
+        more = True  # read once at the start, whatever has happened
+        while True:
+            select.select([fd], [], [], 0 if more else IDLE_S)
+            events = _events(fd)
+            t = time.monotonic_ns()
+            note(events, t)
+            earlier, latch_known, more = latch_known, bool(seen), False
+            try:
+                with open(log, "rb") as src:
+                    src.seek(pos + len(partial))
+                    new = src.read()
+            except FileNotFoundError:
+                continue
+            if not new:
+                continue
+            *whole, partial = (partial + new).split(b"\n")
+            more = note(_events(fd), t)  # a latch written while the log was read
+            for line in whole:
+                put(what="line", t=t, pos=pos, line=line.decode("utf-8", "replace"),
+                    latch_before=earlier, latch_after=bool(seen))
+                pos += len(line) + 1
+
+
+def start(log, latches, out):
+    """The watcher as a child of the harness, returned once it is watching."""
+    proc = subprocess.Popen([sys.executable, "-I", "-B", __file__, str(log), str(latches),
+                             str(out)], stdin=subprocess.DEVNULL, start_new_session=True)
+    deadline = time.monotonic() + START_TIMEOUT_S
+    while time.monotonic() < deadline and proc.poll() is None:
+        if any(r.get("what") == "ready" for r in _records(out)):
+            return proc
+        time.sleep(0.005)
+    stop(proc)
+    raise RuntimeError("the watcher did not start")
+
+
+def stop(proc):
+    """End the watcher, the harness's own child, by its process handle."""
+    if proc.poll() is None:
+        proc.send_signal(signal.SIGTERM)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def _records(out):
+    out_records = []
+    try:
+        with open(out, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    out_records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+    except FileNotFoundError:
+        pass
+    return out_records
+
+
+def load(out):
+    """(the log's lines, {line position: where the latch stood}) from a
+    watcher's output."""
+    lines, latches = [], {}
+    for r in _records(out):
+        if r.get("what") == "line":
+            lines.append({"pos": r["pos"], "t": r["t"], "line": r["line"]})
+            latches[r["pos"]] = {"latch_before": r["latch_before"],
+                                 "latch_after": r["latch_after"]}
+    return lines, latches
+
+
+def latch_names(out):
+    """The latch files that appeared, in order."""
+    return [r["name"] for r in _records(out) if r.get("what") == "latch"]
+
+
+if __name__ == "__main__":
+    watch(*sys.argv[1:4])
