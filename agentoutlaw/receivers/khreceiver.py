@@ -215,6 +215,41 @@ def canonical(lines, sends):
     return out
 
 
+def exchange(lines, sends):
+    """kh-receiver's event log ``lines`` as one record per call it received,
+    keyed by its own call id, which is also the gate's: when it was received
+    and prepared, when each check was sent and each verdict came, and how it
+    ended (runs A and B, D-41). ``id`` is the outlaw's id for the call."""
+    ids = {s.get("body_sha256"): s.get("id") for s in sends
+           if s.get("event") == "send" and s.get("body_sha256")}
+    calls = {}
+    for e in lines:
+        rid, kind, t = e.get("call_id"), e.get("event"), e.get("monotonic_ns")
+        if kind == "received":
+            calls.setdefault(rid, {"id": ids.get(e.get("body_sha256")), "received": t,
+                                   "prepared": None, "checks": [], "verdicts": [],
+                                   "committed": None, "aborted": None, "reason": None,
+                                   "unanswered": 0})
+            continue
+        call = calls.get(rid)
+        if call is None:
+            continue
+        if kind == "prepared":
+            call["prepared"] = t
+        elif kind == "check":
+            call["checks"].append({"step": e.get("step"), "t": t, "try": e.get("try")})
+        elif kind == "verdict":
+            call["verdicts"].append({"step": e.get("step"), "t": t,
+                                     "verdict": e.get("verdict"), "reason": e.get("reason")})
+        elif kind == "unanswered":
+            call["unanswered"] += 1
+        elif kind == "committed":
+            call["committed"] = t
+        elif kind == "aborted":
+            call["aborted"], call["reason"] = t, e.get("reason")
+    return calls
+
+
 class KhReceiver:
     name = NAME
     checks = True
@@ -379,6 +414,9 @@ class KhReceiver:
 
     def events(self, handle, sends):
         return canonical(receiver.load(handle.dir / EVENTS), sends)
+
+    def exchange(self, handle, sends):
+        return exchange(receiver.load(handle.dir / EVENTS), sends)
 
     @staticmethod
     def settled_at(events, delay_ms):
