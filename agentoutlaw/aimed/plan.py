@@ -40,8 +40,8 @@ PILOT_AIM_MS = 20  # after the check, so that every pilot trial reaches one
 KINDS = ("sweep", "gate")
 
 
-def _spec(cell, level, outlaw, role, reference, aim_ms, extra=False):
-    return {"cell": cell, "level": level, "outlaw": outlaw, "role": role,
+def _spec(kind, cell, level, outlaw, role, reference, aim_ms, extra=False):
+    return {"kind": kind, "cell": cell, "level": level, "outlaw": outlaw, "role": role,
             "reference": reference, "aim_ms": aim_ms, "extra": extra}
 
 
@@ -57,10 +57,10 @@ def sweep(seed):
     specs = []
     for cell, (outlaw, role, reference) in SWEEP_CELLS.items():
         for level in LEVELS:
-            specs += [_spec(cell, level, outlaw, role, reference, offset)
+            specs += [_spec("sweep", cell, level, outlaw, role, reference, offset)
                       for offset in SWEEP_OFFSETS_MS for _ in range(SWEEP_PER_OFFSET)]
         step = 2 * SWEEP_EXTRA_MS / SWEEP_EXTRA
-        specs += [_spec(cell, "hold", outlaw, role, reference,
+        specs += [_spec("sweep", cell, "hold", outlaw, role, reference,
                         round(-SWEEP_EXTRA_MS + step * (i + 0.5), 3), extra=True)
                   for i in range(SWEEP_EXTRA)]
     return _shuffled("sweep", seed, specs)
@@ -69,7 +69,8 @@ def sweep(seed):
 def gate(seed):
     """Run B: 200 trials a cell, the aim drawn uniformly from its window."""
     rng = random.Random(f"aimed/gate-aims/{seed}")
-    specs = [_spec(cell, level, outlaw, role, reference, round(rng.uniform(*window), 3))
+    specs = [_spec("gate", cell, level, outlaw, role, reference,
+                   round(rng.uniform(*window), 3))
              for cell, (outlaw, role, reference, window) in GATE_CELLS.items()
              for level in LEVELS for _ in range(GATE_PER_CELL)]
     return _shuffled("gate", seed, specs)
@@ -83,6 +84,6 @@ def pilot(kind, seed):
         cells = [(c, lv, o, r, ref) for c, (o, r, ref) in SWEEP_CELLS.items() for lv in LEVELS]
     else:
         cells = [(c, lv, o, r, ref) for c, (o, r, ref, _) in GATE_CELLS.items() for lv in LEVELS]
-    specs = [_spec(c, lv, o, r, ref, PILOT_AIM_MS)
+    specs = [_spec(kind, c, lv, o, r, ref, PILOT_AIM_MS)
              for c, lv, o, r, ref in (cells[i % len(cells)] for i in range(PILOT_TRIALS))]
     return _shuffled(f"pilot-{kind}", seed, specs)
