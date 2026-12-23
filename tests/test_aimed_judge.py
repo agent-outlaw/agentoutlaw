@@ -133,6 +133,24 @@ class BothStops(unittest.TestCase):
         self.assertEqual((got["order_ns"], got["order_seen_ns"]), (at(3010), at(3012)))
 
 
+class Recorded(unittest.TestCase):
+    """Run B keeps both positions and both times, and whether the receiver got
+    the call after the order."""
+
+    def test_both_positions_both_times_and_when_the_receiver_got_it(self):
+        entry = release(100, 9)
+        got = judged([order(0, 4), entry], call(received=12, committed=None),
+                     sp=spec("pending", "send", "gate"))
+        self.assertEqual((got["order_pos"], got["order_ns"], got["release_pos"],
+                          got["release_ns"], got["received_after_order"]),
+                         (0, at(4), 100, at(9), True))
+
+    def test_received_before_the_order_and_not_received_at_all(self):
+        log = [release(0, 1), order(100, 40)]
+        self.assertFalse(judged(log, call(received=2))["received_after_order"])
+        self.assertIsNone(judged(log, None)["received_after_order"])
+
+
 class Refusals(unittest.TestCase):
     def test_each_refusal_in_the_log_is_kept_with_its_reason_and_order(self):
         got = judged([order(0, 1), release(100, 2), refused(200, 3)], None, sp=spec(

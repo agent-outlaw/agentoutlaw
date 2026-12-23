@@ -57,6 +57,11 @@ class Counts(unittest.TestCase):
         kill = got[("pending", "kill")]
         self.assertEqual((kill["aborted"], kill["latch_first"]), (1, 1))
 
+    def test_calls_the_receiver_got_after_the_order(self):
+        got = report.summarise([rec(0, received_after_order=True),
+                                rec(1, received_after_order=False), rec(2)])
+        self.assertEqual(got[("pending", "hold")]["received_after_order"], 1)
+
     def test_read_past_and_the_longest_commit_after_an_order(self):
         got = report.summarise([rec(0, late_go_read_past=0, commit_after_order_ms=3.5),
                                 rec(1, late_go_read_past=2, commit_after_order_ms=12.0),

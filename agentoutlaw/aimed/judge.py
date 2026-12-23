@@ -60,7 +60,10 @@ def judge(log, latches, call, spec, send_ns, t0, reference_ns):
                         else _ms(order_ns - against)),
         "released": released is not None,
         "release_pos": released and released["pos"],
+        "release_ns": released and (released["mono_ns"] or released["t"]),
         "received": call is not None,
+        "received_after_order": (None if call is None or order_ns is None
+                                 else call["received"] > order_ns),
         "committed": bool(call and call["committed"] is not None),
         "first_verdict": verdicts[0]["verdict"] if verdicts else None,
         "unanswered": call["unanswered"] if call else 0,

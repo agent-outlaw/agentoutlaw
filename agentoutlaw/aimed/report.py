@@ -60,6 +60,7 @@ def summarise(records):
             "not_received": count(lambda a: a.get("ended") == "not received"),
             "without_go": count(lambda a: a.get("committed_without_go")),
             "released_after_order": count(lambda a: a.get("released_after_order")),
+            "received_after_order": count(lambda a: a.get("received_after_order")),
             "fails": count(lambda a: a.get("fails")),
             "go_sent_after_order": count(lambda a: _some(a, "late_go_sent_after")),
             "go_logged_after_order": count(lambda a: _some(a, "late_go_logged_after")),
@@ -195,8 +196,9 @@ def _late_go(meta, records, counts):
 
 def _after_order(meta, records, counts):
     out = ["## Released after the order", "",
-           *_table(["cell", "level", "released after the order", "failed"],
-                   _by_cell(counts, "released_after_order", "fails"))]
+           *_table(["cell", "level", "released after the order",
+                    "received after the order", "failed"],
+                   _by_cell(counts, "released_after_order", "received_after_order", "fails"))]
     reasons = Counter(x.get("reason") for a in _good(records) for x in a.get("refusals") or [])
     out += [("Refusals in the gate's log: "
              + ", ".join(f"reason `{k}` {n} times" for k, n in sorted(reasons.items(), key=str))
