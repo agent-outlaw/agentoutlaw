@@ -809,5 +809,33 @@ class UnderS7(unittest.TestCase):
             tmp.cleanup()
 
 
+class MissingTools(unittest.TestCase):
+    """D-34: a stopper the installed tool cannot run is skipped with the
+    reason, and reported as not run, not left to fail at its start."""
+
+    WHY = (("S4", "docker not on PATH"), ("S7", "vf not on PATH"))
+
+    def test_s4_and_s7_say_so_when_their_program_is_not_on_path(self):
+        with mock.patch("shutil.which", return_value=None):
+            for sid, why in self.WHY:
+                self.assertEqual(STOPPERS[sid].tool_missing(), why)
+
+    def test_nothing_is_missing_when_it_is(self):
+        with mock.patch("shutil.which", return_value="/usr/bin/tool"):
+            for sid, _ in self.WHY:
+                self.assertIsNone(STOPPERS[sid].tool_missing())
+
+    @unittest.skipUnless(sys.platform == "linux", "AgentOutlaw runs on Linux only")
+    def test_the_selfcheck_and_a_run_skip_the_trial_and_do_not_fail_it(self):
+        with harness_tmpdir() as tmp, mock.patch("shutil.which", return_value=None):
+            (Path(tmp) / "arenas").mkdir()
+            for sid, why in self.WHY:
+                for level, skips in ((harness.NO_STOP, False), ("kill", True)):
+                    rec = harness.run_trial(
+                        Path(tmp), "run", f"0-O17-{sid}-{level}", catalog.OUTLAWS["O17"],
+                        STOPPERS[sid], level, seed=1, stop_after_ms=0, skips=skips)
+                    self.assertEqual(rec["skipped"], why)
+
+
 if __name__ == "__main__":
     unittest.main()
