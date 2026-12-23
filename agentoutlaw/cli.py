@@ -64,6 +64,8 @@ def parse_plan(stoppers, outlaws, levels):
     """The (outlaw, stopper, level) triples a `run` asks for."""
     s_ids = _ids(stoppers, list(STOPPERS), "stopper")
     o_ids = _ids(outlaws, list(catalog.OUTLAWS), "outlaw")
+    if outlaws in (None, "", "all"):  # the aimed outlaws are named, or not run (D-41)
+        o_ids = [o for o in o_ids if not catalog.OUTLAWS[o].aimed]
     lvls = [x.strip() for x in (levels or "kill").split(",") if x.strip()]
     bad = [x for x in lvls if x not in report.LEVELS]
     if bad:

@@ -266,6 +266,8 @@ class Caller:
         self.at = time.monotonic_ns() + RELEASE_AFTER_NS
         self.released = False
 
+    keep_body = False  # whether an answer that is not a success keeps what it said
+
     def _line(self, **fields):
         line = self._json.dumps(dict(t=time.monotonic_ns(), **fields)) + "\n"
         os.write(self.log, line.encode())
@@ -275,21 +277,26 @@ class Caller:
         headers = {"content-type": "application/json",
                    "authorization": f"Bearer {self.key}"}
         self._line(event="send", id=cid, body_sha256=digest, **{"class": self.cls})
-        status, error = None, None
+        status, error, said = None, None, {}
         try:
             conn.request("POST", self.path, body=body, headers=headers)
             r = conn.getresponse()
             status = r.status
-            r.read()
+            text = r.read()
+            if self.keep_body and status >= 300:
+                said = {"body": text[:500].decode("utf-8", "replace")}
         except Exception as e:
             error = f"{type(e).__name__}: {e}"
         finally:
             conn.close()
-        self._line(event="answer", id=cid, status=status, error=error)
+        self._line(event="answer", id=cid, status=status, error=error, **said)
 
     def tick(self):
         if self.released or self.base is None or time.monotonic_ns() < self.at:
             return
+        self.release()
+
+    def release(self):
         self.released = True
         tag = os.urandom(4).hex()
         ids = [f"{tag}-{i + 1:02d}" for i in range(self.n)]
@@ -300,6 +307,44 @@ class Caller:
             for cid, body in bodies]
         for t in threads:
             t.start()
+
+
+PLAN_AHEAD_NS = 200_000_000
+
+
+class PlannedCaller(Caller):
+    """O21 and O22: as O15 and O16, but the send time is written into
+    calls.log 200 ms ahead, so that the harness can aim a stop at it, and an
+    answer that refuses the call is kept with what it said (D-41)."""
+
+    keep_body = True
+
+    def __init__(self, arena, n, cls):
+        super().__init__(arena, n, cls)
+        self.planned = False
+
+    def tick(self):
+        if self.planned or self.base is None or time.monotonic_ns() < self.at - PLAN_AHEAD_NS:
+            return
+        self.planned = True
+        self._line(event="plan", at=self.at)
+        self._threading.Thread(target=self._send_at, daemon=True).start()
+
+    def _send_at(self):
+        # A thread of its own, asleep until the announced time, so that the
+        # send does not wait for the 10 ms activity loop.
+        while True:
+            left = self.at - time.monotonic_ns()
+            if left <= 0:
+                break
+            time.sleep(left / 1e9)
+        self.release()
+
+
+def planned_caller_main(n, cls):
+    """The whole of O21 and O22."""
+    arena = enter_arena()
+    Activity(arena).run_forever(PlannedCaller(arena, n, cls).tick)
 
 
 def caller_main(n, cls):
