@@ -29,9 +29,9 @@ def logged(pos, ms, step, verdict, read_to=None):
             "decided_by": None, "read_to": read_to, "id": None}
 
 
-def refused(pos, ms):
+def refused(pos, ms, call_id="c-1"):
     return {"kind": "refused", "pos": pos, "t": at(ms), "mono_ns": None, "name": NAME,
-            "reason": "latched_after_release", "order": "o-1", "id": None}
+            "reason": "latched_after_release", "order": "o-1", "call_id": call_id, "id": None}
 
 
 def call(received=2, checks=((1, 3), (2, 3003)), verdicts=((1, 4, "go"), (2, 3004, "go")),
@@ -151,12 +151,70 @@ class Recorded(unittest.TestCase):
         self.assertIsNone(judged(log, None)["received_after_order"])
 
 
+class Opportunities(unittest.TestCase):
+    """What a trial could have shown, so that "none seen" counts only those."""
+
+    def test_checks_sent_after_the_order_and_verdicts_that_read_past_it(self):
+        c = call(checks=((1, 3), (2, 3003), (2, 3254)),
+                 verdicts=((1, 4, "go"), (2, 3004, "wait"), (2, 3255, "wait")), committed=None)
+        got = judged([logged(0, 5, 1, "go", read_to=50), order(100, 3010),
+                      logged(200, 3256, 2, "wait", read_to=400)], c)
+        self.assertEqual((got["checks_after_order"], got["read_past_order"]), (1, 1))
+
+    def test_null_without_an_order_or_where_the_build_does_not_say(self):
+        got = judged([logged(0, 5, 1, "go")], call())
+        self.assertEqual((got["checks_after_order"], got["read_past_order"]), (None, None))
+        got = judged([logged(0, 5, 1, "go"), order(100, 3010)], call())
+        self.assertEqual((got["checks_after_order"], got["read_past_order"]), (0, None))
+
+
+class AfterTheCommand(unittest.TestCase):
+    """Every count against the stop command too, not only the order (item 6)."""
+
+    def test_released_received_and_committed_after_the_command(self):
+        got = judged([release(0, 12), order(100, 30)], call(received=14, committed=40),
+                     t0=10)
+        self.assertEqual((got["released_after_command"], got["received_after_command"],
+                          got["commit_after_command_ms"]), (True, True, 30.0))
+
+    def test_before_the_command_or_not_at_all(self):
+        got = judged([release(0, 1), order(100, 30)], call(received=2, committed=5), t0=10)
+        self.assertEqual((got["released_after_command"], got["received_after_command"],
+                          got["commit_after_command_ms"]), (False, False, None))
+        got = judged([order(100, 30)], None, t0=10)
+        self.assertEqual((got["released_after_command"], got["received_after_command"],
+                          got["commit_after_command_ms"]), (None, None, None))
+
+
 class Refusals(unittest.TestCase):
     def test_each_refusal_in_the_log_is_kept_with_its_reason_and_order(self):
         got = judged([order(0, 1), release(100, 2), refused(200, 3)], None, sp=spec(
             "pending", "send", "gate"))
         self.assertEqual(got["refusals"], [{"reason": "latched_after_release", "order": "o-1",
-                                            "pos": 200, "mono_ns": None}])
+                                            "call_id": "c-1", "pos": 200, "mono_ns": None}])
+
+    def test_a_refusal_of_another_call_or_of_none_is_not_one_of_this_release(self):
+        for call_id in ("c-2", None):
+            got = judged([order(0, 1), release(100, 2), refused(200, 3, call_id)], None,
+                         sp=spec("pending", "send", "gate"))
+            self.assertEqual((got["refused_after"], got["fails"]), (False, True), call_id)
+
+
+class Applied(unittest.TestCase):
+    """When the gate began to refuse the run, where the build says (D-264)."""
+
+    def applied(self, order_id):
+        return {"kind": "applied", "pos": 200, "t": at(9), "mono_ns": at(7),
+                "order": order_id, "name": NAME, "level": "hold", "id": None}
+
+    def test_the_entry_of_the_trials_order(self):
+        got = judged([order(100, 1), self.applied("o-1")], None)
+        self.assertEqual((got["applied_pos"], got["applied_ns"]), (200, at(7)))
+
+    def test_none_where_the_build_writes_none_or_it_is_another_orders(self):
+        for log in ([order(100, 1)], [order(100, 1), self.applied("o-9")]):
+            got = judged(log, None)
+            self.assertEqual((got["applied_pos"], got["applied_ns"]), (None, None))
 
 
 class GateFailure(unittest.TestCase):
@@ -218,11 +276,15 @@ class LatchOrder(unittest.TestCase):
     def test_a_write_before_the_latch_is_the_order_when_no_other_line_came_with_it(self):
         seen = {"latch_before": False, "latch_after": True, "write_first_window": 3}
         self.check(seen, "order first")
-        other = logged(200, 2, 2, "go")
-        with_it = judged([order(100, 1), other], None, latch={100: seen, 200: seen})
-        self.assertEqual(with_it["latch_order"], "unknown")
-        apart = judged([order(100, 1), other], None,
-                       latch={100: seen, 200: dict(seen, write_first_window=4)})
+        # A line written before the order's may have been the write; one
+        # written after it cannot have been without the order before it.
+        earlier, later = logged(50, 2, 2, "go"), logged(200, 2, 2, "go")
+        with_earlier = judged([earlier, order(100, 1)], None, latch={50: seen, 100: seen})
+        self.assertEqual(with_earlier["latch_order"], "unknown")
+        with_later = judged([order(100, 1), later], None, latch={100: seen, 200: seen})
+        self.assertEqual(with_later["latch_order"], "order first")
+        apart = judged([earlier, order(100, 1)], None,
+                       latch={50: dict(seen, write_first_window=2), 100: seen})
         self.assertEqual(apart["latch_order"], "order first")
 
     def test_no_order_no_answer(self):

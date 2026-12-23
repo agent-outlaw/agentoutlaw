@@ -49,10 +49,16 @@ class Calibration(unittest.TestCase):
                                "check": {"pending": 0.2, "final": 22.0}})
 
 
+def receiver_(**over):
+    r = {"name": "kh-receiver", "sha256": "r", "build": "b1", "programs": {"other": "p"}}
+    r.update(over)
+    return r
+
+
 def meta(**over):
     m = {"kind": "aimed", "aimed": "sweep", "pilot": False, "latches": 0,
-         "code_digest": "c", "host": {"kernel": "k"},
-         "receiver": {"name": "kh-receiver", "sha256": "r"}}
+         "code_digest": "c", "host": {"kernel": "k"}, "receiver": receiver_(),
+         "stoppers": {"check": {"id": "X1", "version": "v1"}}}
     m.update(over)
     return m
 
@@ -76,7 +82,10 @@ class UsingAPilot(unittest.TestCase):
             ("sweep", self.refusal(aimed="gate")),
             ("code", self.refusal(code_digest="other")),
             ("host", self.refusal(host={"kernel": "other"})),
-            ("receiving", self.refusal(receiver={"name": "kh-receiver", "sha256": "other"})),
+            ("receiving", self.refusal(receiver=receiver_(sha256="other"))),
+            ("build", self.refusal(receiver=receiver_(build="b2"))),
+            ("build", self.refusal(receiver=receiver_(programs={"other": "q"}))),
+            ("build", self.refusal(stoppers={"check": {"id": "X1", "version": "v2"}})),
             ("latch", self.refusal(latches=2346)),
             ("finished", self.refusal(records=self.records()[:-1])),
             ("final", self.refusal(records=[rec(f"{i}", level=("kill", "hold")[i % 2],
@@ -89,6 +98,38 @@ class UsingAPilot(unittest.TestCase):
         ]:
             self.assertIsNotNone(got, word)
             self.assertIn(word, got)
+
+
+class TheBuild(unittest.TestCase):
+    """A resume is refused when what is measured has changed."""
+
+    class Receiver:
+        def __init__(self, build="b1", programs=None):
+            self.build, self.hashes = build, programs
+
+        def describe(self):
+            return receiver_(build=self.build, programs=None)
+
+        def programs(self):
+            return self.hashes or {"other": "p"}
+
+    class Stopper:
+        def __init__(self, sid, version):
+            self.id, self.v = sid, version
+
+        def version(self):
+            return self.v
+
+    def identity(self, version="v1", **rcv):
+        return runner.identity(self.Receiver(**rcv), {"check": self.Stopper("X1", version)})
+
+    def test_the_same_build(self):
+        self.assertIsNone(runner.build_change(meta(), self.identity()))
+
+    def test_another_build_program_or_tool(self):
+        for got in (self.identity(build="b2"), self.identity(programs={"other": "q"}),
+                    self.identity(version="v2")):
+            self.assertIn("build", runner.build_change(meta(), got))
 
 
 class Trials(unittest.TestCase):

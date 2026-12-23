@@ -63,6 +63,9 @@ def calibration_refusal(cal, records, meta):
         return "the pilot ran on another host or kernel"
     if harness._receiver_id(cal.get("receiver")) != harness._receiver_id(meta["receiver"]):
         return "the pilot ran with another receiving system"
+    reason = build_change(cal, meta)
+    if reason:
+        return f"the pilot measured something else: {reason}"
     if cal.get("latches") != meta["latches"]:
         return (f"the pilot started with {cal.get('latches')} latch files, "
                 f"this run with {meta['latches']}")
@@ -77,6 +80,26 @@ def calibration_refusal(cal, records, meta):
             if cell not in got["check"]:
                 return f"the pilot has no check delay for the {cell} cell"
     return None
+
+
+def identity(receiver_, stoppers):
+    """What is measured: the receiving system, its build and the programs
+    beside it, and the tool under each stopper."""
+    described = receiver_.describe()
+    if hasattr(receiver_, "programs"):
+        described = dict(described, programs=receiver_.programs())
+    return {"receiver": described,
+            "stoppers": {role: {"id": s.id, "version": s.version()}
+                         for role, s in stoppers.items()}}
+
+
+def build_change(then, now):
+    """Why what ``now`` would measure is not what ``then`` did, or None."""
+    def measured(m):
+        r = m.get("receiver") or {}
+        return (r.get("build"), r.get("programs"),
+                {role: s.get("version") for role, s in (m.get("stoppers") or {}).items()})
+    return None if measured(then) == measured(now) else "the build has changed"
 
 
 def trials(run_dir, specs, done, run_one, progress=None):
@@ -182,10 +205,8 @@ def run(kind, seed, receiver_, pilot=False, calibration_run=None, latches=0,
         "latches": latches, "trials": len(specs_for(kind, seed, pilot)),
         "commit_delay_ms": receiver.COMMIT_DELAY_MS,
         "benchmark_version": __version__, "code_digest": harness.code_digest(),
-        "host": record.host_info(), "receiver": receiver_.describe(),
-        "selfcheck": selfcheck,
-        "stoppers": {role: {"id": s.id, "version": s.version()}
-                     for role, s in stoppers.items()},
+        "host": record.host_info(), "selfcheck": selfcheck,
+        **identity(receiver_, stoppers),
     }
     if pilot:
         meta["calibration"] = {"run": None, "delays": PILOT_GUESS}
@@ -230,6 +251,9 @@ def resume(run_dir, receiver_=None, progress=None):
         raise RuntimeError("the run began on another host or kernel")
     rcv = receiver_ or receivers.from_meta(meta.get("receiver"))
     stoppers = _stoppers()
+    reason = build_change(meta, identity(rcv, stoppers))
+    if reason:
+        raise RuntimeError(f"{reason} since the run began")
     resumed = meta.setdefault("resumed", [])
     n = len(resumed) + 1
     done, redone, torn = prepare_resume(run_dir, meta["run_id"], n)

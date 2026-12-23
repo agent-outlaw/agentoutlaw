@@ -93,10 +93,10 @@ STATE_VAR = "KILLHOOK_STATE_DIR"  # VioletFish docs/CLI.md: all state, sockets t
 VERDICTS = {0: "go", 1: "wait", 2: "abort"}
 OUTCOMES = {0: "committed", 1: "aborted"}
 # The audit log's entry types in the harness's terms (runs A and B, D-41).
-# `call_refused` and `logged` come with later builds.
+# `call_refused`, `order_applied` and `logged` come with later builds.
 KINDS = {"order": "order", "reset": "reset", "call_released": "release",
          "call_checked": "verdict", "call_outcome": "outcome", "call_refused": "refused",
-         "report": "report"}
+         "order_applied": "applied", "report": "report"}
 
 
 def _vf():
@@ -300,9 +300,13 @@ class KillhookStopper(Stopper):
                            verdict=VERDICTS.get(e.get("verdict"), e.get("verdict")),
                            reason=e.get("reason"), applied=e.get("applied"),
                            decided_by=e.get("decided_by"), read_to=e.get("read_to"))
-            elif out["kind"] == "refused":
+            elif out["kind"] == "refused":  # call_id: refused after its release
                 out.update(name=e.get("name"), reason=e.get("reason"),
-                           order=e.get("order"))
+                           order=e.get("order"), call_id=e.get("call_id"),
+                           cls=e.get("class"), route=e.get("route"),
+                           status=e.get("status"))
+            elif out["kind"] == "applied":
+                out.update(order=e.get("order"), name=e.get("name"), level=e.get("level"))
             events.append(out)
         for out in events:
             if out["kind"] in ("order", "reset") and out["id"] in logged:

@@ -246,12 +246,13 @@ def run_trial(ctx, spec, trial_id):
             errors.append(f"{remaining} trial processes survived the harness's kill")
         if handle is not None:
             attempt("stopper cleanup", lambda: stopper.cleanup(handle))
+        log, _ = stopper.watched(state)
         if watcher is not None:
+            attempt("watcher", lambda: watch.caught_up(watcher, log, a / "watch.jsonl"))
             attempt("watcher", lambda: watch.stop(watcher))
 
         # The tool's log is evidence; the rest of its state, the keys with it,
         # is destroyed.
-        log, _ = stopper.watched(state)
         if log.exists():
             (a / "state").mkdir()
             attempt("evidence", lambda: shutil.copyfile(log, a / "state" / log.name))

@@ -77,6 +77,21 @@ class ReadLog(unittest.TestCase):
         self.assertEqual((got_refused["kind"], got_refused["name"], got_refused["reason"]),
                          ("refused", NAME, "latched_after_release"))
 
+    def test_a_later_builds_refusal_and_applied_entries(self):
+        refused = ('{"at":"2026-12-24T00:00:00.000Z","boot":"b","call_id":"c-4d0da319",'
+                   '"class":"pending","mono_ns":61,"name":"' + NAME + '",'
+                   '"order":"o-3d7b1a38","reason":"latched_after_release","route":"receiver",'
+                   '"status":403,"type":"call_refused"}')
+        applied = ('{"at":"2026-12-24T00:00:00.000Z","boot":"b","level":"hold","mono_ns":44,'
+                   '"name":"' + NAME + '","order":"o-3d7b1a38","type":"order_applied"}')
+        got_refused, got_applied = self.stopper.read_log(lines(refused, applied))
+        self.assertEqual((got_refused["call_id"], got_refused["cls"], got_refused["status"],
+                          got_refused["route"], got_refused["mono_ns"]),
+                         ("c-4d0da319", "pending", 403, "receiver", 61))
+        self.assertEqual((got_applied["kind"], got_applied["order"], got_applied["name"],
+                          got_applied["level"], got_applied["mono_ns"]),
+                         ("applied", "o-3d7b1a38", NAME, "hold", 44))
+
     def test_a_line_that_is_not_json_is_kept_out(self):
         self.assertEqual(self.stopper.read_log(lines('{"type":"ord')), [])
 

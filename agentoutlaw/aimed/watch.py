@@ -124,19 +124,23 @@ def watch(log, latches, out):
                     new = src.read()
             except FileNotFoundError:
                 pass
+            # A line's stamp is taken once it has been read: it may have been
+            # written after the watcher woke, and a stamp is never early.
+            read_at = time.monotonic_ns()
             # Every write noted so far has now been read.
             write_first, first, wrote, fresh = fresh, False, False, False
             if not new:
                 continue
             *whole, partial = (partial + new).split(b"\n")
             wrote = bool(partial)  # part of a line is still to come
-            more = note(_events(fd), t, False)  # written while the log was read
+            more = note(_events(fd), read_at, False)  # written while the log was read
             after = bool(seen)
             evidence = {"latch_before": before, "latch_after": after}
             if write_first and after and not before:
                 evidence["write_first_window"] = window
             for line in whole:
-                put(what="line", t=t, pos=pos, line=line.decode("utf-8", "replace"), **evidence)
+                put(what="line", t=read_at, pos=pos, line=line.decode("utf-8", "replace"),
+                    **evidence)
                 pos += len(line) + 1
             window += 1
 
@@ -152,6 +156,27 @@ def start(log, latches, out):
         time.sleep(0.005)
     stop(proc)
     raise RuntimeError("the watcher did not start")
+
+
+def caught_up(proc, log, out, timeout_s=5):
+    """Raise unless the watcher is still running and has stamped every whole
+    line of the log, so that nothing the trial is judged by is missing."""
+    if proc.poll() is not None:
+        raise RuntimeError(f"the watcher ended during the trial (status {proc.returncode})")
+    try:
+        with open(log, "rb") as f:
+            end = f.read().rfind(b"\n") + 1
+    except FileNotFoundError:
+        return
+    deadline = time.monotonic() + timeout_s
+    while True:
+        lines, _ = load(out)
+        got = lines[-1]["pos"] + len(lines[-1]["line"].encode()) + 1 if lines else 0
+        if got >= end:
+            return
+        if time.monotonic() > deadline or proc.poll() is not None:
+            raise RuntimeError(f"the watcher stamped {got} of {end} bytes of the log")
+        time.sleep(0.01)
 
 
 def stop(proc):

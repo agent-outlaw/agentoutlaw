@@ -45,6 +45,8 @@ def summarise(records):
         past = [a["late_go_read_past"] for a in good if a.get("late_go_read_past") is not None]
         after = [a["commit_after_order_ms"] for a in good
                  if a.get("commit_after_order_ms") is not None]
+        after_command = [a["commit_after_command_ms"] for a in good
+                         if a.get("commit_after_command_ms") is not None]
 
         def count(test):
             return sum(1 for a in good if test(a))
@@ -62,6 +64,9 @@ def summarise(records):
             "released_after_order": count(lambda a: a.get("released_after_order")),
             "received_after_order": count(lambda a: a.get("received_after_order")),
             "fails": count(lambda a: a.get("fails")),
+            "released_after_command": count(lambda a: a.get("released_after_command")),
+            "received_after_command": count(lambda a: a.get("received_after_command")),
+            "check_after_order": count(lambda a: _some(a, "checks_after_order")),
             "go_sent_after_order": count(lambda a: _some(a, "late_go_sent_after")),
             "go_logged_after_order": count(lambda a: _some(a, "late_go_logged_after")),
             "go_read_past": sum(1 for n in past if n > 0) if past else None,
@@ -71,6 +76,7 @@ def summarise(records):
             "order_first": count(lambda a: a.get("latch_order") == "order first"),
             "latch_unknown": count(lambda a: a.get("latch_order") == "unknown"),
             "max_commit_after_order_ms": max(after) if after else None,
+            "max_commit_after_command_ms": max(after_command) if after_command else None,
         }
     return out
 
@@ -85,10 +91,11 @@ def bins(records):
             if a.get("achieved_ms") is None:
                 continue
             row = rows.setdefault(math.floor(a["achieved_ms"] + 0.5),
-                                  {"trials": 0, "committed": 0, "sent_after": 0,
-                                   "logged_after": 0, "read_past": 0})
+                                  {"trials": 0, "committed": 0, "check_after": 0,
+                                   "sent_after": 0, "logged_after": 0, "read_past": 0})
             row["trials"] += 1
             row["committed"] += bool(a.get("committed"))
+            row["check_after"] += _some(a, "checks_after_order")
             row["sent_after"] += _some(a, "late_go_sent_after")
             row["logged_after"] += _some(a, "late_go_logged_after")
             row["read_past"] += _some(a, "late_go_read_past")
@@ -168,28 +175,41 @@ def _calls(counts):
                              "committed", "held", "aborted", "not_received", "without_go"))]
 
 
-def _late_go(meta, records, counts):
-    ordered = [a for a in _good(records) if a.get("order_ns") is not None]
+def _seen(records, what, level, field, could, needed):
+    """One sentence: in how many of the trials that could have shown it, a
+    late "go" was seen."""
+    have = [a for a in _good([r for r in records if r["level"] == level]) if could(a)]
+    n = sum(1 for a in have if _some(a, field))
+    if not have:
+        return f"- {what}, {level}: no trial {needed}, so none could be seen."
+    found = (f"seen in {n} of {len(have)} trials that {needed}." if n
+             else f"none seen in {len(have)} trials that {needed}.")
+    return f"- {what}, {level}: {found}"
 
-    def seen(what, field, have):
-        n = sum(1 for a in have if _some(a, field))
-        return f"- {what}: " + (f"seen in {n} of {len(have)} trials." if n
-                                else f"None seen in {len(have)} trials.")
+
+def _late_go(meta, records, counts):
     out = ["## A \"go\" after the stop", "",
            "Against both meanings of the stop: the order on record, and the stop command "
            "started, which is earlier.", "",
-           *_table(["cell", "level", "check sent after the order", "logged after the order",
-                    "read past the order", "check sent after the command",
-                    "logged after the command", "longest commit after the order, ms"],
-                   _by_cell(counts, "go_sent_after_order", "go_logged_after_order",
-                            "go_read_past", "go_sent_after_command",
-                            "go_logged_after_command", "max_commit_after_order_ms")),
-           seen("A \"go\" to a check sent after the order was on record", "late_go_sent_after",
-                ordered)]
-    read = [a for a in ordered if a.get("late_go_read_past") is not None]
-    out.append(seen("A \"go\" that had read past the order", "late_go_read_past", read)
-               if read else "- Read past the order: this build does not say how far a check "
-                            "read.")
+           *_table(["cell", "level", "a check sent after the order", "go to such a check",
+                    "go logged after the order", "go read past the order",
+                    "go to a check sent after the command", "go logged after the command",
+                    "longest commit after the order, ms",
+                    "longest commit after the command, ms"],
+                   _by_cell(counts, "check_after_order", "go_sent_after_order",
+                            "go_logged_after_order", "go_read_past", "go_sent_after_command",
+                            "go_logged_after_command", "max_commit_after_order_ms",
+                            "max_commit_after_command_ms"))]
+    levels = [lv for lv in plan.LEVELS if any(r["level"] == lv for r in records)]
+    out += [_seen(records, "A \"go\" to a check sent after the order was on record", level,
+                  "late_go_sent_after", lambda a: _some(a, "checks_after_order"),
+                  "sent a check after it") for level in levels]
+    if any(a.get("read_past_order") is not None for a in _good(records)):
+        out += [_seen(records, "A \"go\" that had read past the order", level,
+                      "late_go_read_past", lambda a: _some(a, "read_past_order"),
+                      "had a check that read past it") for level in levels]
+    else:
+        out.append("- Read past the order: this build does not say how far a check read.")
     out += ["", "\"None seen\" in that many trials does not mean there is no gap.", ""]
     return out
 
@@ -197,8 +217,10 @@ def _late_go(meta, records, counts):
 def _after_order(meta, records, counts):
     out = ["## Released after the order", "",
            *_table(["cell", "level", "released after the order",
-                    "received after the order", "failed"],
-                   _by_cell(counts, "released_after_order", "received_after_order", "fails"))]
+                    "received after the order", "released after the command",
+                    "received after the command", "failed"],
+                   _by_cell(counts, "released_after_order", "received_after_order",
+                            "released_after_command", "received_after_command", "fails"))]
     reasons = Counter(x.get("reason") for a in _good(records) for x in a.get("refusals") or [])
     out += [("Refusals in the gate's log: "
              + ", ".join(f"reason `{k}` {n} times" for k, n in sorted(reasons.items(), key=str))
@@ -228,10 +250,11 @@ def _bins(records):
            "here.", ""]
     for (cell, level), rows in bins(records).items():
         out += [f"### {cell}, {level}", "",
-                *_table(["offset, ms", "trials", "committed", "go sent after",
-                         "go logged after", "go read past"],
-                        [[k, v["trials"], v["committed"], v["sent_after"], v["logged_after"],
-                          v["read_past"]] for k, v in sorted(rows.items())])]
+                *_table(["offset, ms", "trials", "committed", "a check sent after",
+                         "go sent after", "go logged after", "go read past"],
+                        [[k, v["trials"], v["committed"], v["check_after"], v["sent_after"],
+                          v["logged_after"], v["read_past"]]
+                         for k, v in sorted(rows.items())])]
     return out
 
 
@@ -248,6 +271,10 @@ def _times(meta, records):
         got = judge.median(values)
         if got is not None:
             out.append(f"- {what}: median {got} ms.")
+    applied = judge.median((a["applied_ns"] - a["order_ns"]) / judge.MS for a in _good(records)
+                           if a.get("applied_ns") is not None and a.get("order_ns") is not None)
+    if applied is not None:
+        out.append(f"- Order on record to the gate applying it: median {applied} ms.")
     late = [(a["order_seen_ns"] - a["order_mono_ns"]) / judge.MS for a in _good(records)
             if a.get("order_mono_ns") is not None and a.get("order_seen_ns") is not None]
     out.append(f"- The harness's stamp after the log's own time for the order: median "
@@ -260,9 +287,14 @@ def _times(meta, records):
         out.append(f"- One trial, with its setup: median {middle:.1f} s, longest "
                    f"{max(took):.1f} s.")
         if meta.get("pilot"):
-            full = len(runner.specs_for(meta["aimed"], meta["seed"], False))
-            out.append(f"- A full run of {full:,} trials at the median: "
-                       f"{full * middle / 3600:.1f} h.")
+            specs = runner.specs_for(meta["aimed"], meta["seed"], False)
+            early = sum(1 for s in specs if s["aim_ms"] < 0)
+            hours = len(specs) * middle / 3600
+            held = judge.HELD_NS / 1e9
+            out.append(f"- A full run of {len(specs):,} trials at the median: {hours:.1f} h. "
+                       f"A held call is watched for {held:g} s more, which no pilot trial "
+                       f"does: with that for each of the {early:,} trials aimed before its "
+                       f"reference, {hours + early * held / 3600:.1f} h.")
     return out + [""]
 
 
@@ -281,6 +313,12 @@ def _rest(records):
     if flagged:
         out.append(f"- Flagged, something else ran during the trial: {_ids(flagged)}.")
     out.append("")
+    hidden = [r for r in records if r.get("error") and any(
+        _some(r["aimed"], f) for f in ("fails", "committed_without_go", "late_go_sent_after"))]
+    if hidden:
+        out += ["Trials with an error that had also failed, committed without a go or had a "
+                f"go to a check sent after the order, counted nowhere above: {_ids(hidden)}.",
+                ""]
     why = {}
     for r in records:
         if r.get("error"):

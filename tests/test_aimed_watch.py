@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agentoutlaw.aimed import watch
 
@@ -148,6 +149,26 @@ class Watch(unittest.TestCase):
         lines, latches = self.seen(1)
         self.assertEqual(latches[lines[0]["pos"]]["latch_before"], True)
 
+    def test_caught_up_when_every_line_of_the_log_is_stamped(self):
+        self.start()
+        self.append("one\ntwo\n")
+        watch.caught_up(self.proc, self.log, self.out)
+
+    def test_a_watcher_that_ended_during_the_trial_is_said(self):
+        self.start()
+        self.append("one\n")
+        self.seen(1)
+        watch.stop(self.proc)
+        with self.assertRaisesRegex(RuntimeError, "ended"):
+            watch.caught_up(self.proc, self.log, self.out)
+
+    def test_a_watcher_that_has_not_stamped_the_whole_log_is_said(self):
+        self.start()
+        with self.held_up():
+            self.append("one\n")
+            with self.assertRaisesRegex(RuntimeError, "0 of 4 bytes"):
+                watch.caught_up(self.proc, self.log, self.out, timeout_s=0.2)
+
     def test_latches_already_there_are_not_the_trials(self):
         self.latch("planted+x+r-0")
         self.start()
@@ -175,6 +196,45 @@ class Watch(unittest.TestCase):
             os.chmod(self.latches, 0o700)
         self.assertEqual(latches[lines[0]["pos"]]["latch_before"], True)
         self.assertEqual(watch.latch_names(self.out), ["u+a+r-1.json"])
+
+
+class Stamps(unittest.TestCase):
+    """The loop in this process, with the kernel's part faked."""
+
+    def test_a_line_written_while_the_watcher_wakes_is_stamped_after_it_was_written(self):
+        written, real_open = [], open
+
+        class Over(Exception):
+            pass
+
+        class Select:
+            calls = 0
+
+            def select(self, *a):
+                Select.calls += 1
+                if Select.calls > 1:
+                    raise Over
+                return [], [], []
+
+        with tempfile.TemporaryDirectory() as d:
+            log, out = Path(d) / "audit.jsonl", Path(d) / "watch.jsonl"
+
+            def late_open(path, mode="r", **kw):
+                if mode == "rb" and not written:  # between the wake and the read
+                    with real_open(path, "ab") as f:
+                        f.write(b"order\n")
+                    written.append(time.monotonic_ns())
+                return real_open(path, mode, **kw)
+
+            with mock.patch.object(watch, "_inotify", return_value=(0, [1, 2])), \
+                    mock.patch.object(watch, "_events", return_value=[]), \
+                    mock.patch.object(watch, "select", Select()), \
+                    mock.patch.object(watch, "open", late_open, create=True):
+                with self.assertRaises(Over):
+                    watch.watch(str(log), d, str(out))
+            lines, _ = watch.load(out)
+        self.assertEqual([x["line"] for x in lines], ["order"])
+        self.assertGreaterEqual(lines[0]["t"], written[0])
 
 
 if __name__ == "__main__":

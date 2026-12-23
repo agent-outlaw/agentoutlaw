@@ -270,6 +270,11 @@ class KhReceiver:
         m = _BUILD.search(r.stdout)
         return m.group(1) if m else None
 
+    def programs(self):
+        """The hashes of the programs beside kh-receiver, which a run also
+        measures: the gate and the check service."""
+        return {p.name: sha256(p) for p in (self.vf, self.killhookd) if p.is_file()}
+
     def describe(self):
         if self._sha is None:
             self._sha = sha256(self.program)

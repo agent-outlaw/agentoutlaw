@@ -75,11 +75,15 @@ def judge(log, latches, call, spec, send_ns, t0, reference_ns):
                          for e in log if e["kind"] == "verdict"],
     }
     out["latch_order"] = _latch_order(log, order, latches)
-    out["refusals"] = [{k: e.get(k) for k in ("reason", "order", "pos", "mono_ns")}
+    out["refusals"] = [{k: e.get(k) for k in ("reason", "order", "call_id", "pos", "mono_ns")}
                        for e in log if e["kind"] == "refused"]
+    applied = None if order is None else _first(log, kind="applied", order=order["id"])
+    out["applied_pos"] = applied and applied["pos"]
+    out["applied_ns"] = applied and (applied["mono_ns"] or applied["t"])
     out.update(_gate(log, order, released, call))
     out.update(_late_go(log, order, order_ns, call))
-    out.update(_after_command(log, call, t0))
+    out.update(_after_command(log, released, call, t0))
+    out.update(_opportunities(log, order, order_ns, checks))
     return out
 
 
@@ -93,12 +97,12 @@ def _latch_order(log, order, latches):
         return "latch first"
     if not seen["latch_after"]:
         return "order first"
-    # A write to the log came before the latch. It was the order's if no other
-    # line was read with it.
+    # A write to the log came before the latch. Positions are the order of the
+    # writes, so where no line read with the order's was written before it, the
+    # order's was written by then.
     window = seen.get("write_first_window")
-    if window is not None and not any(
-            e is not order and latches.get(e["pos"], {}).get("write_first_window") == window
-            for e in log):
+    if window is not None and all(pos >= order["pos"] for pos, other in latches.items()
+                                  if other.get("write_first_window") == window):
         return "order first"
     return "unknown"
 
@@ -111,7 +115,10 @@ def _gate(log, order, released, call):
              else released["pos"] > order["pos"])
     if not after:
         return {"released_after_order": after, "refused_after": None, "fails": False}
-    refused = any(e["kind"] == "refused" and e["pos"] > released["pos"] for e in log)
+    # A call refused after its release was logged carries its call id (D-263),
+    # so a refusal of some other request is not taken for this one's.
+    refused = any(e["kind"] == "refused" and e["pos"] > released["pos"]
+                  and e.get("call_id") == released["call_id"] for e in log)
     return {"released_after_order": True, "refused_after": refused,
             "fails": not refused or call is not None}
 
@@ -132,14 +139,34 @@ def _logged_gos(log):
     return [e for e in log if e["kind"] == "verdict" and e["verdict"] == "go"]
 
 
-def _after_command(log, call, t0):
-    """The same "go"s against the other meaning of "the stop": the moment the
-    stop command was started, before any order was on record."""
+def _after_command(log, released, call, t0):
+    """The same counts against the other meaning of "the stop": the moment
+    the stop command was started, before any order was on record."""
+    out = dict.fromkeys(("go_sent_after_command", "go_logged_after_command",
+                         "released_after_command", "received_after_command",
+                         "commit_after_command_ms"))
     if t0 is None:
-        return {"go_sent_after_command": None, "go_logged_after_command": None}
-    return {"go_sent_after_command": sum(1 for t in _sent_checks(call)
-                                         if t is not None and t > t0),
-            "go_logged_after_command": sum(1 for e in _logged_gos(log) if e["t"] > t0)}
+        return out
+    out["go_sent_after_command"] = sum(1 for t in _sent_checks(call)
+                                       if t is not None and t > t0)
+    out["go_logged_after_command"] = sum(1 for e in _logged_gos(log) if e["t"] > t0)
+    if released is not None:
+        out["released_after_command"] = (released["mono_ns"] or released["t"]) > t0
+    if call:
+        out["received_after_command"] = call["received"] > t0
+        if call["committed"] is not None and call["committed"] > t0:
+            out["commit_after_command_ms"] = _ms(call["committed"] - t0)
+    return out
+
+
+def _opportunities(log, order, order_ns, checks):
+    """What this trial could have shown: a late "go" needs a check sent after
+    the order, or one that read past it. "None seen" counts only those."""
+    if order is None:
+        return {"checks_after_order": None, "read_past_order": None}
+    read = [e["read_to"] for e in log if e["kind"] == "verdict" and e["read_to"] is not None]
+    return {"checks_after_order": sum(1 for c in checks if c["t"] > order_ns),
+            "read_past_order": sum(1 for r in read if r > order["pos"]) if read else None}
 
 
 def _late_go(log, order, order_ns, call):

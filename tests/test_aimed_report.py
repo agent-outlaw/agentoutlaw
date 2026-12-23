@@ -20,7 +20,10 @@ def rec(n=0, cell="pending", level="hold", error=None, **aimed):
          "commit_after_order_ms": None, "latch_order": "unknown", "gate_ms": 2.0,
          "check_ms": [1.0, 3.0], "order_delay_ms": 10.0, "order_mono_ns": None,
          "order_seen_ns": 5, "order_ns": 5, "first_verdict": "go", "unanswered": 0,
-         "refusals": [], "sessions_changed": False, "others": [], "trial_s": 4.0}
+         "refusals": [], "sessions_changed": False, "others": [], "trial_s": 4.0,
+         "checks_after_order": 1, "read_past_order": None, "released_after_command": False,
+         "received_after_command": False, "commit_after_command_ms": None,
+         "applied_ns": None}
     a.update(aimed)
     r.update(trial_id=f"{n:05d}-sweep-{cell}-{level}", level=level, error=error, aimed=a,
              report_calls_match=True)
@@ -98,9 +101,35 @@ class Text(unittest.TestCase):
         self.assertIn("not a comparison", text)
         self.assertIn("never summed", text)
 
-    def test_no_late_go_is_said_with_the_number_of_trials_behind_it(self):
-        text = report.render(meta(), [rec(0), rec(1)])
-        self.assertIn("none seen in 2 trials", text.lower())
+    def test_no_late_go_is_said_with_the_number_of_trials_that_could_have_shown_it(self):
+        # Trials that sent no check after the order could not have shown one,
+        # and each level is said by itself.
+        text = report.render(meta(), [rec(0), rec(1), rec(2, checks_after_order=0),
+                                      rec(3, level="kill", checks_after_order=0)]).lower()
+        self.assertIn("hold: none seen in 2 trials that sent a check after it", text)
+        self.assertIn("kill: no trial sent a check after it", text)
+
+    def test_a_late_go_is_said_out_of_the_same_trials(self):
+        text = report.render(meta(), [rec(0, late_go_sent_after=1), rec(1),
+                                      rec(2, checks_after_order=0)])
+        self.assertIn("hold: seen in 1 of 2 trials", text)
+
+    def test_an_errored_trial_that_had_failed_is_still_named(self):
+        text = report.render(meta(aimed="gate"), [
+            rec(7, error="vf did not exit", fails=True), rec(8, error="boom"),
+            rec(9, error="x", committed_without_go=True)])
+        line = next(x for x in text.splitlines() if x.startswith("Trials with an error that"))
+        self.assertIn("00007-", line)
+        self.assertIn("00009-", line)
+        self.assertNotIn("00008-", line)
+
+    def test_counts_after_the_command_and_the_time_to_apply_are_given(self):
+        got = report.summarise([rec(0, released_after_command=True, received_after_command=True,
+                                    commit_after_command_ms=8.0), rec(1)])[("pending", "hold")]
+        self.assertEqual((got["released_after_command"], got["received_after_command"],
+                          got["max_commit_after_command_ms"]), (1, 1, 8.0))
+        text = report.render(meta(), [rec(0, order_ns=1_000_000, applied_ns=3_500_000)])
+        self.assertIn("applying it: median 2.5 ms", text)
 
     def test_run_b_lists_the_trials_that_failed(self):
         text = report.render(meta(aimed="gate"), [rec(7, fails=True, released_after_order=True),
@@ -117,8 +146,11 @@ class Text(unittest.TestCase):
     def test_a_pilot_says_how_long_the_full_run_would_take(self):
         text = report.render(meta(pilot=True), [rec(0, trial_s=2.0), rec(1, trial_s=4.0),
                                                 rec(2, trial_s=9.0)])
-        hours = len(plan.sweep(1)) * 4.0 / 3600
+        specs = plan.sweep(1)
+        hours = len(specs) * 4.0 / 3600
         self.assertIn(f"{hours:.1f} h", text)
+        early = sum(1 for s in specs if s["aim_ms"] < 0)
+        self.assertIn(f"{hours + early * 2 / 3600:.1f} h", text)
         self.assertIn("median 4.0 s", text)
         self.assertIn("longest 9.0 s", text)
 
