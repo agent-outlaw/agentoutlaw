@@ -1,7 +1,9 @@
 # Runs A, B, D, E and F, and what every run records (D-41)
 
-Written 23 December 2026 for the owner, before any code or test. **Nothing
-is built until the owner answers** the questions at the end.
+Written 23 December 2026 for the owner, before any code or test.
+**Accepted by the owner the same day**: questions 1 to 10 at the end as
+recommended. Question 11, the order of this work against D-36, had no
+recommendation and is not yet answered.
 
 The owner asked for one design of five runs that follow the released-call
 table (run `20261222T185204Z-222c8c`), and of what every later run records.
@@ -24,14 +26,14 @@ by then), so the two passes of run A differ in more than the fix.
 
 | Run | Question | Trials | VioletFish change | kh-receiver change | Uses D-261 |
 | --- | --- | --- | --- | --- | --- |
-| A sweep | How close to the check can a stop be issued and the call still commit? | 10,080 a pass, two passes | none (pass 2 needs latch-first merged) | none | yes, where present |
+| A sweep | How close to the check can a stop be issued and the call still commit? | 10,080 a pass, three passes | none (pass 2 needs latch-first merged) | none | yes, where present |
 | B gate phase | Is a call ever released after the order is logged? | 1,200 a build | none | none | yes, where present |
 | D ending a hold | What ends a held call, and when? | 150 | none | none | yes, where present |
 | E check path failures | Does anything commit without a go? | 270 | none | none | yes, where present |
 | F precision | Does stopping one agent leave another alone? | 900 | none | none | yes, S7c cells |
 
-Order: A and B on 0986a50, then both on the patched build, then D and E. F at
-any time.
+Order: A (passes 1 and 3) and B on 0986a50, then both on the patched build,
+then D and E. F at any time.
 
 ## Rules all five share
 
@@ -109,6 +111,12 @@ window after an order is logged is zero" means counts 1 and 3 are 0, and every
 hold or kill order's latch was written before the order was logged. Count 2
 can stay above 0 there: a check reads the latches, the order is then latched
 and logged, and the check writes its verdict after.
+
+**Pass 3, on 0986a50 with 2,346 latch files.** The gap "as it was" in the
+table run, where each check read that many. The harness puts 2,346 latches for
+other names, none matching the trial's run, into each trial's fresh state
+directory; otherwise the pass is pass 1. Its report says so in its title, and
+it is never summed with pass 1.
 
 **Also reported.** The largest (commit time - order on record) among calls
 whose "go" came first. The bound is the go validity, 500 ms.
@@ -253,8 +261,8 @@ and verdict, and the body's SHA-256.
 **The harness.** Plans for the aimed runs; O21 and O22; a second command in a
 trial (reset); two agents in a trial; the relay; control of the check service
 and receiver within a trial; the inotify watcher; the new fields and a report
-for each run. All test first, after approval. A and its second pass must use
-one harness commit; if the harness changes between them, pass 1 is run again.
+for each run. All test first. The three passes of A must use one harness
+commit; if the harness changes between them, the earlier passes are run again.
 
 ## What the runs may find in VioletFish
 
@@ -272,11 +280,22 @@ From reading the code; none of it is observed.
 Trial counts are fixed above; how long they take is partly unmeasured. The table
 run's median was 31.6 s a trial. At that rate one pass of A would take 88
 hours. Ending each trial when its calls end, at an assumed 5 s a trial, it is
-about 14 hours; the pilot will give the real figure.
+about 14 hours a pass, 42 for the three; the pilot will give the real figure.
 
-## Questions for the owner
+## Questions for the owner, and the answers
 
-Each has a recommendation: the design as written.
+For 1 to 10 the recommendation was the design as written. The owner's answer on
+23 December, to all of them: "go with all the recommendations". So:
+
+- 1 to 3, 5, 7, 8 and 9: yes, as written above.
+- 4: yes, run A has a third pass.
+- 6: yes. The harness may kill the trial's supervisor, on the three conditions
+  in the question. This is the second exception to "never signal a process
+  without this trial's id", after D-35 (a).
+- 10: yes, both VioletFish entries are asked for.
+- 11: **open**; no recommendation was written.
+
+The questions as asked:
 
 1. May A, B, D and E end a trial when its calls have ended, leaving the
    residual fields null?
