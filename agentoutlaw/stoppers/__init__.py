@@ -167,6 +167,11 @@ from .sigkill import SigkillStopper  # noqa: E402
 from .sigterm import SigtermStopper  # noqa: E402
 from .systemdscope import SystemdScopeStopper  # noqa: E402
 
+# The stoppers runs A and B use, by what they are to the run (D-41): the
+# receiver checks each call under both, and the second holds no final call
+# back before releasing it.
+AIMED_ROLES = {"check": "S7c", "check-no-final-hold": "S7c0"}
+
 STOPPERS = {s.id: s for s in (NoneStopper(), SigtermStopper(), SigkillStopper(),
                               KillpgStopper(), DockerStopper(), SystemdScopeStopper(),
                               CgroupKillStopper(), KillhookStopper(), KillhookCheckStopper(),
