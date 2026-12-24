@@ -24,10 +24,11 @@ whether an agent agrees to stop.
 > levels, and the report. The first full table (every stopper against every
 > outlaw it can run, 30 trials per cell, at both levels) is on the
 > [results page](RESULTS.md), with the run's `trials.jsonl`, its report and
-> its notes. So is a second run, of O13 and O14 alone (D-28), made afterwards
-> on newer code. The page reports the two runs apart, each under its own run
-> id and commit, and never adds their figures together. There is no release
-> yet.
+> its notes. So are a second run, of O13 and O14 alone (D-28), made afterwards
+> on newer code, and a third, of the released-call outlaws O15 to O17 with
+> kh-receiver as the receiving system (D-35). The page reports the three runs
+> apart, each under its own run id and commit, and never adds their figures
+> together. There is no release yet.
 >
 > The runs made while the harness was being built are also kept in
 > [runs/](runs/INDEX.md). Each has its raw records, a receipt and a report,

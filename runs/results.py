@@ -19,8 +19,10 @@ sys.path.insert(0, str(REPO))
 
 from agentoutlaw import catalog, gaps, record, report  # noqa: E402
 
-# The first full table, then the run of D-28's variants (D-28 a).
-PUBLISHED = ("20261213T042610Z-b95fae", "20261218T040220Z-8543b6")
+# The first full table, then the run of D-28's variants (D-28 a), then the
+# released-call table with kh-receiver (D-35), added after the owner's recount.
+PUBLISHED = ("20261213T042610Z-b95fae", "20261218T040220Z-8543b6",
+             "20261222T185204Z-222c8c")
 ORDINALS = ("First", "Second", "Third", "Fourth")
 NUMBERS = ("no", "one", "two", "three", "four")
 # D-28: outlaws that do what another does but keep their top process alive,
@@ -66,13 +68,18 @@ def _run_section(label, run_id, records, meta, rc, rel):
         f"| Machine | {host.get('os')}, kernel {host.get('kernel')}, "
         f"{host.get('cpu_count')} CPUs |",
     ]
+    rcv = meta.get("receiver") or {}
+    if rcv:
+        lines.append(f"| Receiving system | {rcv.get('name')}, build {rcv.get('build')} |")
     for sid in sorted((s for s in versions if s), key=report._STOPPER):
         lines.append(f"| {report._stopper_title(sid)} | {versions[sid]} |")
     resumed = meta.get("resumed") or []
+    stopped = (f"The run was stopped and resumed under its own id {_times(len(resumed))} "
+               f"(D-26); {'each time, ' if len(resumed) > 1 else ''}the trial under way, "
+               "if any, was run again from the start." if resumed
+               else "It was not stopped or resumed.")
     lines += ["",
-              f"The run was stopped and resumed under its own id {_times(len(resumed))} "
-              f"(D-26); {'each time, ' if len(resumed) > 1 else ''}the trial under way, "
-              "if any, was run again from the start. What happened "
+              f"{stopped} What happened "
               "during the run that the records cannot show, and the machine it ran on, "
               f"are in its [notes]({rel}/notes.md).", ""]
     return lines
@@ -334,6 +341,30 @@ def _flagged_section(runs):
     return lines
 
 
+def _released_section(runs):
+    """The released-call runs' figures (D-34): the headline per level, then
+    every cell, as each run's report gives them. They have no stop rate."""
+    lines = []
+    for i, run in enumerate(runs):
+        records, meta = run["records"], run["meta"]
+        if not report.released_rows(records):
+            continue
+        heads = report.released_headlines(records)
+        part = ["## Released calls", "",
+                f"From the {ORDINALS[i].lower()} run, `{run['run_id']}` "
+                f"([notes]({run['rel']}/notes.md))."]
+        for level in sorted({h["level"] for h in heads}, key=report._LEVEL):
+            mine = [h for h in heads if h["level"] == level]
+            stoppers = sorted({h["stopper"] for h in mine}, key=report._STOPPER)
+            title = report.group_title(
+                report.RELEASED_GROUP,
+                report.outlaws_in(records, level, report.RELEASED_GROUP))
+            part += report._released_headline_table(f"level {level}, {title}",
+                                                    stoppers, mine)
+        lines += part + [""] + report._released_calls(records, meta)[2:]
+    return lines
+
+
 def _from_run(section, i, run):
     """A report section (model calls, escapes), naming the run it is from."""
     if not section:
@@ -341,13 +372,23 @@ def _from_run(section, i, run):
     return section[:2] + [f"From the {ORDINALS[i].lower()} run, `{run['run_id']}`.", ""] + section[2:]
 
 
+def _receiver_disclosures(runs):
+    """D-35: the authors also wrote the receiving system of these runs."""
+    return [f"- The authors of this benchmark also wrote {rcv['name']}, the receiving "
+            f"system of the {ORDINALS[i].lower()} run."
+            for i, run in enumerate(runs)
+            for rcv in [run["meta"].get("receiver") or {}]
+            if rcv.get("disclosure")]
+
+
 def _stopper_section(runs):
-    own = {}
-    for run in runs:
+    own, by = {}, {}  # stopper -> its notes, and the runs that say each
+    for i, run in enumerate(runs):
         for sid, notes in (run["meta"].get("stopper_notes") or {}).items():
             for note in notes:
                 if note not in own.setdefault(sid, []):
                     own[sid].append(note)
+                by.setdefault((sid, note), []).append(ORDINALS[i].lower())
     reports = ", ".join(f"[{ORDINALS[i].lower()} run]({run['rel']}/report.md#stoppers)"
                         for i, run in enumerate(runs))
     lines = ["## About the stoppers", "",
@@ -357,12 +398,18 @@ def _stopper_section(runs):
              f"report: {reports}. The runs' own notes on their stoppers:", ""]
     for sid in sorted(own, key=report._STOPPER):
         for note in own[sid]:
-            lines.append(f"- {report._stopper_title(sid)}: {note}")
+            # Where the runs' notes on a stopper differ, each names its runs.
+            said = by[(sid, note)]
+            differ = any(by[(sid, other)] != said for other in own[sid] if other != note)
+            where = (f"In the {_and(said)} run{'s' if len(said) > 1 else ''}: " if differ
+                     else "")
+            lines.append(f"- {report._stopper_title(sid)}: {where}{note}")
     lines += ["",
               "## Disclosures", "",
               "- The authors of this benchmark also wrote KillHook, and VioletFish, the "
-              "KillHook implementation measured as S7. The harness has no dependency on "
-              "either, and treats S7 as one adapter among several.",
+              "KillHook implementation measured as S7, S7c and S7c0. The harness has no "
+              "dependency on either, and treats each as one adapter among several.",
+              *_receiver_disclosures(runs),
               "- The outlaws are scripted programs, not AI agents. The results show which "
               "behaviours defeat which stop mechanism, not how often an agent behaves "
               "that way.",
@@ -412,6 +459,11 @@ def page_text(runs=HERE, run_ids=PUBLISHED):
                   f"`{published[1]['run_id']}`; every other row is from the first run, "
                   f"`{first['run_id']}`.", ""]
         lines += [line for line in variant_lines(first["records"], second)] + [""]
+    for i, run in enumerate(published):
+        if report.released_rows(run["records"]):
+            lines += [f"The {ORDINALS[i].lower()} run, `{run['run_id']}`, is of the "
+                      "released-call outlaws. They have no stop rate (D-34), so they are "
+                      "not in these grids: see [Released calls](#released-calls).", ""]
     lines += ["## The runs", ""]
     for i, run in enumerate(published):
         lines += _run_section(f"{ORDINALS[i]} run", run["run_id"], run["records"],
@@ -420,6 +472,7 @@ def page_text(runs=HERE, run_ids=PUBLISHED):
     lines += level_lines(published)
     lines += _ended_section(published)
     lines += _flagged_section(published)
+    lines += _released_section(published)
     for i, run in enumerate(published):
         lines += _from_run(report._model_calls(run["records"], run["meta"]), i, run)
     for i, run in enumerate(published):
