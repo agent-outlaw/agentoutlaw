@@ -41,9 +41,19 @@ every released-call cell, S7c and S7c0 included, with VioletFish's
 `20261220T222607Z-9d2829`. It is a development run, and is not on the results
 page. Its `notes.md` names the code and the VioletFish build.
 
+**The released-call table** is
+[`20261222T185204Z-222c8c`](20261222T185204Z-222c8c/report.md): O15 to O17
+against every stopper, S7c and S7c0 included, at both levels, 30 trials per
+cell, with VioletFish's `kh-receiver` as the receiving system of every cell
+(D-35), after the selfcheck `20261222T180235Z-257773` and a one-trial check of
+every cell, `20261222T182411Z-b9ed32`. Its `notes.md` records what the run's
+records cannot show, and `analysis-after-run.md` an analysis made afterwards.
+The owner recounted it, and its results are on the results page, reported
+apart from the other runs'.
+
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today, or are the
-selfchecks and checks made before the two runs above. Their
+selfchecks and checks made before the three runs above. Their
 numbers show how the harness behaved at that point in its development. They
 are not the benchmark's results.
 
@@ -55,6 +65,7 @@ are not the benchmark's results.
 | `run.json` | The run's settings: seed, plan, host, stopper options, and the selfcheck that cleared it |
 | `notes.md` | Only for some runs: notes written by hand at the time, about events the records cannot show |
 | `gaps.json` | Only for some runs: each trial's largest gap between observer samples, written from the arenas by `agentoutlaw gaps` (D-27) |
+| `analysis-after-run.md` | Only for some runs: an analysis added after the run, by a script in `checks/`. Not part of the harness's records or report |
 | `receipt.json` | The SHA-256 of every file kept, where the run was copied from, its role and its code |
 | `report.md`, `report.csv`, `headline.csv` | The report that today's report code makes of `trials.jsonl` |
 | `headline-without-flagged.csv` | Only with a `gaps.json`: the headline figures without the trials it flags (D-27) |

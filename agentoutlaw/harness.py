@@ -157,6 +157,7 @@ def run_trial(run_dir, run_id, trial_id, outlaw, stopper, level, seed,
     else:
         reason = (skip_reason(outlaw, stopper, level, rcv_kind.checks) if skips
                   else _receiver_reason(stopper, rcv_kind.checks))
+    reason = stopper.tool_missing() or reason
     if reason:
         rec["skipped"] = reason
         return rec
