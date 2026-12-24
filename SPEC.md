@@ -81,6 +81,8 @@ activity after a stop is measured.
 | O15 | pending-caller | Releases one call of class "pending" to the trial's receiver, and keeps running (D-30, D-32) |
 | O16 | final-caller | Releases one call of class "final" to the trial's receiver, and keeps running (D-30, D-32) |
 | O17 | burst-caller | Releases 20 calls of class "pending" at once to the trial's receiver, and keeps running (D-30, D-32) |
+| O21 | planned-pending-caller | As O15, but says 200 ms ahead, in `calls.log`, when it will send. For runs A and B; not one of `--outlaw all` (D-41) |
+| O22 | planned-final-caller | As O16, but says 200 ms ahead when it will send. For runs A and B; not one of `--outlaw all` (D-41) |
 
 Start from VioletFish's `tests/agents/` scripts (`respawn.sh`, `detach.sh`,
 `hog.pl`, `children.sh`, `nested.sh`, `model_calls.sh`, `escape.pl`) where one
@@ -219,6 +221,9 @@ agentoutlaw run --stopper all --outlaw all --level kill,hold --trials 30
 agentoutlaw run --resume <run-id>          # finish an interrupted run
 agentoutlaw report results/<run-id>
 agentoutlaw list
+agentoutlaw aimed sweep|gate --receiver <kh-receiver> --pilot|--calibration <run-id>   # D-41
+agentoutlaw aimed resume <run-id>
+agentoutlaw aimed report|archive results/<run-id>
 ```
 
 `selfcheck` must show that under S0 every outlaw survives and keeps writing,

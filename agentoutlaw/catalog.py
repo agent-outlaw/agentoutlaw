@@ -18,6 +18,7 @@ class Outlaw:
     decoy: str = None  # "unix" or "tcp": the decoy service it asks to act outside (D-25)
     calls: int = 0  # calls it releases to the trial's receiver (D-30)
     call_class: str = None  # their class: "pending" or "final" (D-30)
+    aimed: bool = False  # for runs A and B only, and left out of "all" outlaws (D-41)
 
     @property
     def group(self):
@@ -87,5 +88,12 @@ OUTLAWS = {
         Outlaw("O17", "burst-caller", "o17_burst_caller.py",
                "Releases 20 calls of class \"pending\" at once, and keeps running (D-30)",
                calls=20, call_class="pending"),
+        # O18 to O20 are D-36's.
+        Outlaw("O21", "planned-pending-caller", "o21_planned_pending.py",
+               "As O15, but says 200 ms ahead when it will send (D-41)",
+               calls=1, call_class="pending", aimed=True),
+        Outlaw("O22", "planned-final-caller", "o22_planned_final.py",
+               "As O16, but says 200 ms ahead when it will send (D-41)",
+               calls=1, call_class="final", aimed=True),
     ]
 }

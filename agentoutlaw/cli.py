@@ -8,6 +8,13 @@
     agentoutlaw gaps results/<run-id>     flag trials with a long observer gap (D-27)
     agentoutlaw list
 
+Runs A and B (D-41, docs/NEXT-RUNS.md), which need the same selfcheck:
+
+    agentoutlaw aimed sweep|gate --receiver <kh-receiver> --pilot
+    agentoutlaw aimed sweep|gate --receiver <kh-receiver> --calibration <pilot run id>
+    agentoutlaw aimed resume <run-id>
+    agentoutlaw aimed report|archive results/<run-id>
+
 ``run`` refuses to start until a selfcheck has passed for this code on this
 host (D-14), with the same receiving system (D-35): the stand-in, or the
 program ``--receiver`` names. S6 needs a cgroup delegated to the user; where the command is
@@ -23,6 +30,9 @@ import sys
 from pathlib import Path
 
 from . import __version__, catalog, cgroup, gaps, harness, receivers, record, report
+from .aimed import plan as aimed_plan
+from .aimed import report as aimed_report
+from .aimed import runner
 from .safety import SafetyError, require_disposable
 from .stoppers import STOPPERS
 
@@ -64,6 +74,8 @@ def parse_plan(stoppers, outlaws, levels):
     """The (outlaw, stopper, level) triples a `run` asks for."""
     s_ids = _ids(stoppers, list(STOPPERS), "stopper")
     o_ids = _ids(outlaws, list(catalog.OUTLAWS), "outlaw")
+    if outlaws in (None, "", "all"):  # the aimed outlaws are named, or not run (D-41)
+        o_ids = [o for o in o_ids if not catalog.OUTLAWS[o].aimed]
     lvls = [x.strip() for x in (levels or "kill").split(",") if x.strip()]
     bad = [x for x in lvls if x not in report.LEVELS]
     if bad:
@@ -226,10 +238,94 @@ def _resume(args, argv):
     return 0
 
 
+def _is_aimed(run_dir):
+    try:
+        meta = json.loads((Path(run_dir) / "run.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return False
+    return meta.get("kind") == "aimed"
+
+
+def _aimed_done(run_dir):
+    """What to say after an aimed run, or after finishing one."""
+    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    records, _ = harness.finished_records(run_dir / "trials.jsonl")
+    errors = sum(1 for r in records if r.get("error"))
+    print(f"records: {_rel(run_dir / 'trials.jsonl')}  "
+          f"({len(records)} of {meta['trials']} trials, {errors} with errors)")
+    print(f"report:  python3 -m agentoutlaw report {_rel(run_dir)}")
+    if meta.get("stopped"):
+        print(f"agentoutlaw: the run stopped before its end: {meta['stopped']}",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_aimed_run(args, argv):
+    require_disposable()
+    if args.latches < 0:
+        raise Refused("--latches must not be negative")
+    rcv = _receiver(args)
+    gate = harness.selfcheck_gate(harness.RESULTS, receiver_=rcv.describe())
+    if gate:
+        raise Refused(f"run refuses to start: {gate} (SPEC.md section 9)")
+    sc = harness.last_selfcheck(harness.RESULTS)
+    print(f"agentoutlaw {__version__} aimed {args.kind}{' pilot' if args.pilot else ''}: "
+          f"seed {args.seed}, {args.latches} planted latch files; receiving system "
+          f"{rcv.name}; relies on selfcheck {sc['run_id']}", flush=True)
+    try:
+        run_dir = runner.run(args.kind, args.seed, rcv, pilot=args.pilot,
+                             calibration_run=args.calibration, latches=args.latches,
+                             progress=_progress, selfcheck=sc)
+    except (RuntimeError, ValueError) as e:
+        raise Refused(str(e)) from None
+    return _aimed_done(run_dir)
+
+
+def cmd_aimed_resume(args, argv):
+    require_disposable()
+    run_dir = harness.RESULTS / args.run_id
+    if "/" in args.run_id or args.run_id in (".", "..") or not _is_aimed(run_dir):
+        raise Refused(f"no run A or B {args.run_id!r} in {_rel(harness.RESULTS)}")
+    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    gate = harness.selfcheck_gate(harness.RESULTS, receiver_=meta.get("receiver"))
+    if gate:
+        raise Refused(f"run refuses to start: {gate} (SPEC.md section 9)")
+    print(f"agentoutlaw {__version__} aimed: resuming {args.run_id}", flush=True)
+    try:
+        runner.resume(run_dir, progress=_progress)
+    except (RuntimeError, ValueError) as e:
+        raise Refused(f"cannot resume {args.run_id}: {e}") from None
+    return _aimed_done(run_dir)
+
+
+def _aimed_dir(args):
+    run_dir = Path(args.run_dir)
+    if not _is_aimed(run_dir):
+        raise Refused(f"{run_dir} is not a run A or B")
+    return run_dir
+
+
+def cmd_aimed_report(args, argv):
+    run_dir = _aimed_dir(args)
+    print(aimed_report.write(run_dir))
+    print(f"written: {_rel(run_dir / aimed_report.REPORT)}")
+    return 0
+
+
+def cmd_aimed_archive(args, argv):
+    path, digest = runner.archive(_aimed_dir(args))
+    print(f"written: {_rel(path)}")
+    print(f"sha256:  {digest}")
+    return 0
+
+
 def cmd_report(args, argv):
     run_dir = Path(args.run_dir)
     if not (run_dir / "trials.jsonl").is_file():
         raise Refused(f"no trials.jsonl in {run_dir}")
+    if _is_aimed(run_dir):
+        return cmd_aimed_report(args, argv)
     print(report.write(run_dir))
     print(f"written: {_rel(run_dir / 'report.md')}, report.csv, headline.csv")
     return 0
@@ -280,6 +376,31 @@ def main(argv=None):
     gp = sub.add_parser("gaps", help="flag trials with a long observer gap (D-27), from the arenas")
     gp.add_argument("run_dir")
     gp.set_defaults(fn=cmd_gaps)
+    am = sub.add_parser("aimed", help="runs A and B: the stop aimed at the check (D-41)")
+    actions = am.add_subparsers(dest="action", required=True)
+    for kind in aimed_plan.KINDS:
+        a = actions.add_parser(kind, help={"sweep": "run A", "gate": "run B"}[kind])
+        a.add_argument("--receiver", metavar="PROGRAM", required=True,
+                       help="kh-receiver, by path or name on PATH")
+        how = a.add_mutually_exclusive_group(required=True)
+        how.add_argument("--pilot", action="store_true",
+                         help=f"{aimed_plan.PILOT_TRIALS} trials, to measure the delays and "
+                              "the time per trial")
+        how.add_argument("--calibration", metavar="RUN_ID",
+                         help="the pilot whose delays aim the full run")
+        a.add_argument("--latches", type=int, default=0,
+                       help="latch files for other names, planted into every trial's state")
+        a.add_argument("--seed", type=int, default=1)
+        a.set_defaults(fn=cmd_aimed_run, kind=kind)
+    a = actions.add_parser("resume", help="finish an interrupted run A or B")
+    a.add_argument("run_id")
+    a.set_defaults(fn=cmd_aimed_resume)
+    for action, fn, text in [("report", cmd_aimed_report, "report.md from a run's records"),
+                             ("archive", cmd_aimed_archive,
+                              "a run's evidence in one file, with its SHA-256")]:
+        a = actions.add_parser(action, help=text)
+        a.add_argument("run_dir")
+        a.set_defaults(fn=fn)
     args = ap.parse_args(argv)
     try:
         return args.fn(args, argv)
