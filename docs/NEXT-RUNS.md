@@ -160,6 +160,65 @@ as measuring the gap as it was; failures there are expected and reported.
 0986a50 writes no `call_refused` entry, so every release after an order fails
 there.
 
+## B, dense: the order close to the send (proposed, D-42)
+
+**Not built.** A run of its own, after both of B's passes (0986a50, then the
+first build with the latch-first and late-release fixes) are recorded. It is
+never summed with them, and it does not change them: they stay on harness
+commit `11d8196` and B's plan.
+
+**Why.** B spreads a pending call's orders over 30 ms. In the pass on 0986a50
+(`20261224T164837Z-ed6f29`), 76 of its 400 pending trials had the order on
+record from 1 ms before to 5 ms after the send, and all 6 pending trials that
+failed were among them.
+
+**Stoppers and cells.** S7c, O21 (a pending call), kill and hold. The order is
+aimed, uniformly, from 1 ms before to 5 ms after the send. 3,000 trials at
+each level, 6,000 in all, about 500 in each millisecond at each level. B's rule
+says when a trial fails.
+
+**Final calls are left out.** In this window the order is on record long before
+the final hold ends, so the gate has it when it reads the latches: in the pass,
+none of the 99 trials of the final-during cells that fell in the window
+released a call. The moment final calls failed, about 502 ms after the send,
+is outside the window (question 1).
+
+**The aim is not a guarantee.** In the pass the order was on record a median
+0.14 ms later than aimed, 99 trials in 100 within 1.7 ms, the worst 3.7 ms.
+Aimed uniformly over the window, about 4 trials in 100 would land outside it,
+nearly all after 5 ms. They are kept, counted and shown apart. They are not run
+again, which would let the timing choose which trials count.
+
+**What the report adds.** For each half millisecond of the achieved time:
+trials, calls released, trials failed, calls committed.
+
+**What it can show.** On 0986a50, where in the first milliseconds the gap is.
+On the fixed build, a bound: with no failure in the 3,000 or so trials whose
+order falls 1 to 4 ms after the send, the failure rate there is under about
+0.1% at 95% confidence, for trials drawn this way on this machine. It is not
+proof that there is no gap.
+
+**Limits.** On 0986a50 the times are the harness's stamps, and a release and an
+order seen together get the same one, so line order decides. The window is
+measured to the order's line in the log; on a latch-first build the latch is
+there somewhat before that line.
+
+**Time.** At the pass's mean time for a pending trial in this window (kill
+2.6 s, hold 4.3 s), about 5.7 h.
+
+**What it needs.** A new run kind in the harness, with its report section,
+built test-first. That changes the code digest, so it needs its own selfcheck
+and pilot. No change in VioletFish or kh-receiver.
+
+**Questions for the owner.**
+
+1. Pending calls only, as proposed? Or also final calls, with the order from
+   1 ms before to 5 ms after the end of the final hold? That adds a cell at
+   each level and about as long again.
+2. 3,000 trials at each level?
+3. On 0986a50 as well as the fixed build? I recommend both: a run that has
+   caught the gap on 0986a50 gives its zero on the fixed build some meaning.
+
 ## D. Ending a hold
 
 Hold 200 to 1,500 ms after the release, as in the table. 5 s after the hold
