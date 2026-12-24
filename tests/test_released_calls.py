@@ -25,6 +25,9 @@ MS = measure.MS
 RELEASED = {"O15": ("pending-caller", 1, "pending"),
             "O16": ("final-caller", 1, "final"),
             "O17": ("burst-caller", 20, "pending")}
+# Runs A and B's own callers (D-41). They release calls too, and a plan of all
+# outlaws leaves them out.
+PLANNED = ("O21", "O22")
 
 
 class Catalog(unittest.TestCase):
@@ -47,7 +50,7 @@ class Catalog(unittest.TestCase):
 
     def test_no_other_outlaw_releases_calls(self):
         for o in catalog.OUTLAWS.values():
-            if o.id not in RELEASED:
+            if o.id not in (*RELEASED, *PLANNED):
                 self.assertEqual(o.calls, 0)
                 self.assertNotEqual(o.group, "released-call")
 
@@ -418,7 +421,8 @@ class CheckOn(unittest.TestCase):
         self.assertEqual(sorted(o for o, s, _ in plan if s == "S7c"), sorted(RELEASED))
         self.assertEqual([o for o, s, _ in plan if s == "S7c0"], ["O16"])
         for s in ("S0", "S6", "S7"):
-            self.assertEqual(sum(1 for _, x, _ in plan if x == s), len(catalog.OUTLAWS))
+            self.assertEqual(sorted(o for o, x, _ in plan if x == s),
+                             sorted(set(catalog.OUTLAWS) - set(PLANNED)))
 
     def test_skipped_without_the_commit_check(self):
         for sid in ("S7c", "S7c0"):

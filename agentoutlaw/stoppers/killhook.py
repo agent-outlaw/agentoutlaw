@@ -67,6 +67,8 @@ import os
 import re
 import shutil
 import subprocess
+import time
+from pathlib import Path
 
 from ..catalog import OUTLAW_DIR
 from ..decoy import ADDRESS_VARS
@@ -85,6 +87,16 @@ EXIT_TIMEOUT_S = 10
 PROXY_WRAPPER = ["/bin/sh", "-c", 'AGENTOUTLAW_RECEIVER="$KILLHOOK_PROXY_RECEIVER" exec "$@"',
                  "sh"]
 _STARTED = re.compile(r"^killhook: (anl://\S+) started", re.MULTILINE)
+STATE_VAR = "KILLHOOK_STATE_DIR"  # VioletFish docs/CLI.md: all state, sockets too
+# The audit log's verdict numbers and a report's outcome numbers (VioletFish
+# docs/COMMIT-CHECK.md).
+VERDICTS = {0: "go", 1: "wait", 2: "abort"}
+OUTCOMES = {0: "committed", 1: "aborted"}
+# The audit log's entry types in the harness's terms (runs A and B, D-41).
+# `call_refused`, `order_applied` and `logged` come with later builds.
+KINDS = {"order": "order", "reset": "reset", "call_released": "release",
+         "call_checked": "verdict", "call_outcome": "outcome", "call_refused": "refused",
+         "order_applied": "applied", "report": "report"}
 
 
 def _vf():
@@ -215,6 +227,110 @@ class KillhookStopper(Stopper):
         if m is None:
             raise RuntimeError("vf has not reported the run's name in outlaw.log")
         return m.group(1)
+
+    # --- runs A and B (D-41) ----------------------------------------------
+
+    def prepare(self, handle, level, timeout_s=5):
+        """Find the run's name before the stop is due, so that ``stop`` then
+        only starts the command."""
+        deadline = time.monotonic() + timeout_s
+        while True:
+            try:
+                handle.tool["name"] = self._run_name(handle)
+                return handle.tool["name"]
+            except (OSError, RuntimeError):
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.005)
+
+    def state_env(self, state):
+        """The environment that gives the tool ``state`` as its own: keys,
+        latches, audit log and sockets (VioletFish docs/CLI.md)."""
+        return {STATE_VAR: str(state)}
+
+    def init_state(self):
+        """Make the operator's key in a fresh state, so that the first stop
+        order is not also the command that makes it."""
+        r = subprocess.run([_vf(), "keys", "init"], capture_output=True, text=True,
+                           timeout=TOOL_TIMEOUT_S)
+        if r.returncode != 0:
+            raise RuntimeError(f"vf keys init failed: {r.stderr.strip()}")
+
+    def watched(self, state):
+        """The audit log and the latch directory in ``state``."""
+        return Path(state) / "audit.jsonl", Path(state) / "latches"
+
+    def plant_latches(self, state, n):
+        """Write ``n`` latches for other names into a fresh state, as the tool
+        writes one, so that a check reads as many as in an old state. None
+        covers a run of the harness's: their names are not the run labels."""
+        names = []
+        for i in range(n):
+            name = f"anl://planted/ao-planted-{i:05d}/r-{i:08x}"
+            latch = {"at": "2026-01-01T00:00:00.000Z", "name": name,
+                     "order": f"o-{i:08x}", "reason": REASON, "state": "killed"}
+            stem = name[len("anl://"):].replace("/", "+")
+            (Path(state) / "latches" / f"{stem}.json").write_text(
+                json.dumps(latch, separators=(",", ":")))
+            names.append(name)
+        return names
+
+    def read_log(self, lines):
+        """The audit log's ``lines``, each {"pos": byte position, "t": the
+        watcher's stamp, "line": text}, as events in the harness's terms.
+        What a build does not record is None."""
+        events, logged = [], {}
+        for seen in lines:
+            try:
+                e = json.loads(seen["line"])
+                kind = e.get("type")
+            except (json.JSONDecodeError, AttributeError):
+                continue
+            if kind == "logged":  # a later build's monotonic time of a signed record
+                logged[e.get("record")] = e.get("mono_ns")
+                continue
+            if kind == "jws":
+                continue
+            out = {"kind": KINDS.get(kind, "other"), "pos": seen["pos"], "t": seen["t"],
+                   "mono_ns": e.get("mono_ns"), "id": e.get("id")}
+            if out["kind"] == "order":
+                out.update(level=e.get("level"), target=e.get("target"))
+            elif out["kind"] == "release":
+                out.update(call_id=e.get("call_id"), name=e.get("name"),
+                           cls=e.get("class"))
+            elif out["kind"] == "verdict":
+                out.update(call_id=e.get("call_id"), step=e.get("step"),
+                           verdict=VERDICTS.get(e.get("verdict"), e.get("verdict")),
+                           reason=e.get("reason"), applied=e.get("applied"),
+                           decided_by=e.get("decided_by"), read_to=e.get("read_to"))
+            elif out["kind"] == "refused":  # call_id: refused after its release
+                out.update(name=e.get("name"), reason=e.get("reason"),
+                           order=e.get("order"), call_id=e.get("call_id"),
+                           cls=e.get("class"), route=e.get("route"),
+                           status=e.get("status"))
+            elif out["kind"] == "applied":
+                out.update(order=e.get("order"), name=e.get("name"), level=e.get("level"))
+            events.append(out)
+        for out in events:
+            if out["kind"] in ("order", "reset") and out["id"] in logged:
+                out["mono_ns"] = logged[out["id"]]
+        return events
+
+    def report_calls(self, handle):
+        """D-40: the released calls the report of the trial's order lists,
+        call id to "committed", "aborted" or "unknown"; None when there is no
+        report of this run."""
+        r = subprocess.run([_vf(), "killhook", "report", "--json"],
+                           capture_output=True, text=True, timeout=TOOL_TIMEOUT_S)
+        for line in r.stdout.splitlines():
+            try:
+                report = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if report.get("name") == handle.tool.get("name"):
+                return {c.get("call_id"): OUTCOMES.get(c.get("outcome"), "unknown")
+                        for c in report.get("calls") or []}
+        return None
 
     def stop(self, handle, level):
         if level not in ("kill", "hold"):

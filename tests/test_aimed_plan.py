@@ -1,0 +1,84 @@
+"""The trials of runs A and B (D-41, docs/NEXT-RUNS.md). Pure logic."""
+
+import unittest
+from collections import Counter
+
+from agentoutlaw.aimed import plan
+from agentoutlaw.stoppers import AIMED_ROLES, STOPPERS
+
+
+class Sweep(unittest.TestCase):
+    def setUp(self):
+        self.specs = plan.sweep(1)
+
+    def test_10_080_trials_a_pass(self):
+        self.assertEqual(len(self.specs), 10_080)
+
+    def test_20_trials_at_each_millisecond_from_minus_50_to_50(self):
+        n = Counter((s["cell"], s["level"], s["aim_ms"]) for s in self.specs
+                    if not s["extra"])
+        self.assertEqual(len(n), 4 * 101)
+        self.assertEqual(set(n.values()), {20})
+        self.assertEqual({a for _, _, a in n}, set(range(-50, 51)))
+
+    def test_1000_more_in_each_hold_cell_within_3_ms_of_the_check(self):
+        extra = [s for s in self.specs if s["extra"]]
+        self.assertEqual(Counter((s["cell"], s["level"]) for s in extra),
+                         {("pending", "hold"): 1000, ("final", "hold"): 1000})
+        self.assertTrue(all(-3 <= s["aim_ms"] <= 3 for s in extra))
+        self.assertGreater(len({s["aim_ms"] for s in extra}), 900)  # spread, not stacked
+
+    def test_the_order_is_shuffled_from_the_seed(self):
+        self.assertEqual(self.specs, plan.sweep(1))
+        self.assertNotEqual(self.specs, plan.sweep(2))
+        first = [(s["cell"], s["level"]) for s in self.specs[:40]]
+        self.assertGreater(len(set(first)), 1)
+
+    def test_who_runs_each_cell(self):
+        got = {(s["cell"], s["outlaw"], s["role"], s["reference"]) for s in self.specs}
+        self.assertEqual(got, {("pending", "O15", "check", "prepared"),
+                               ("final", "O22", "check-no-final-hold", "send")})
+
+
+class Gate(unittest.TestCase):
+    def setUp(self):
+        self.specs = plan.gate(1)
+
+    def test_six_cells_of_200(self):
+        n = Counter((s["cell"], s["level"]) for s in self.specs)
+        self.assertEqual(len(n), 6)
+        self.assertEqual(set(n.values()), {200})
+
+    def test_each_cells_window(self):
+        for cell, outlaw, reference, low, high in (
+                ("pending", "O21", "send", -10, 20),
+                ("final-during", "O22", "send", -10, 20),
+                ("final-end", "O22", "send+500", -15, 15)):
+            mine = [s for s in self.specs if s["cell"] == cell]
+            self.assertEqual({(s["outlaw"], s["role"], s["reference"]) for s in mine},
+                             {(outlaw, "check", reference)})
+            aims = [s["aim_ms"] for s in mine]
+            self.assertTrue(all(low <= a <= high for a in aims), cell)
+            self.assertLess(min(aims), low + 2)  # the window is covered
+            self.assertGreater(max(aims), high - 2)
+
+
+class Pilot(unittest.TestCase):
+    def test_50_trials_over_every_cell_after_the_check(self):
+        for kind, full in (("sweep", plan.sweep), ("gate", plan.gate)):
+            pilot = plan.pilot(kind, 1)
+            self.assertEqual(len(pilot), 50)
+            self.assertEqual({(s["cell"], s["level"]) for s in pilot},
+                             {(s["cell"], s["level"]) for s in full(1)})
+            self.assertTrue(all(s["aim_ms"] > 0 for s in pilot))  # so a check is seen
+
+
+class Roles(unittest.TestCase):
+    def test_each_role_is_a_stopper_that_is_checked(self):
+        self.assertEqual(set(AIMED_ROLES), {"check", "check-no-final-hold"})
+        for sid in AIMED_ROLES.values():
+            self.assertTrue(STOPPERS[sid].needs_receiver_check)
+
+
+if __name__ == "__main__":
+    unittest.main()
