@@ -108,6 +108,36 @@ def _ids(trials):
     return ", ".join(f"`{t.id}`" for t in trials)
 
 
+def _stamps(failed):
+    """A build that writes no time leaves only the harness's stamp of when it
+    saw each line, and two lines seen at once get the same one."""
+    same = [t for t in failed if t.a.get("release_ns") == t.a["order_ns"]]
+    timed = [t for t in failed if t.a.get("order_mono_ns") is not None]
+    return ["## Release and order stamps", "",
+            f"{len(timed)} failed trials have a time of writing from the build." if timed
+            else "No record has a time of writing from the build.",
+            "Each stamp is when the harness saw the line, so which came first is shown by "
+            "the order of the lines alone.", "",
+            "Failed trials whose release and order stamps are identical: "
+            f"{len(same)} of {len(failed)}" + (f" ({_ids(same)})." if same else "."), ""]
+
+
+def _released_before(trials):
+    """A final call released before the order was on record is left to its check."""
+    early = [t for t in trials if t.a["cell"].startswith("final")
+             and t.releases and not t.released_after]
+    by = {name: [t for t in early if t.ended == name]
+          for name in ("committed", "held", "aborted")}
+    other = [t for t in early if t.ended not in by]
+    out = ["## Final calls released before the order", "",
+           f"{len(early)} final calls have their release entry before the order's: "
+           f"{len(by['committed'])} committed, {len(by['held'])} held at its check, "
+           f"{len(by['aborted'])} aborted at their check."
+           + (f" Not received: {len(other)}." if other else ""), ""]
+    out += [f"- {name}: {_ids(by[name])}" for name in ("held", "aborted") if by[name]]
+    return out + [""] if by["held"] or by["aborted"] else out
+
+
 def render(run_dir, arenas):
     run_dir = Path(run_dir)
     meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
@@ -149,6 +179,9 @@ def render(run_dir, arenas):
                     next((e["verdict"] for e in t.receiver if e["event"] == "verdict"), "—"),
                     "yes" if t.committed else "no", ", ".join(map(str, t.answers)) or "—"]
                    for t in failed]) if failed else ["None.", ""]
+
+    out += _stamps(failed)
+    out += _released_before(trials)
 
     late = [t for t in trials if t.committed and (t.released_after or t.go_logged_after)]
     out += ["## Commits", "",

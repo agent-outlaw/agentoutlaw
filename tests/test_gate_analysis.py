@@ -129,6 +129,30 @@ class Gate(unittest.TestCase):
         self.assertIn("Committed calls whose release or \"go\" entry follows the order's: 1 "
                       "(`00002-gate-final-end-kill`).", self.section("Commits"))
 
+    def test_identical_release_and_order_stamps_are_counted(self):
+        self.records[1]["aimed"]["release_ns"] = ORDER
+        lines(self.run_dir / "trials.jsonl", self.records)
+        text = self.section("Release and order stamps")
+        self.assertIn("Failed trials whose release and order stamps are identical: 1 of 1 "
+                      "(`00001-gate-pending-hold`).", text)
+        self.assertIn("No record has a time of writing from the build.", text)
+
+    def test_a_release_stamped_later_is_not_called_identical(self):
+        self.records[1]["aimed"]["release_ns"] = ORDER + 400_000
+        lines(self.run_dir / "trials.jsonl", self.records)
+        self.assertIn("Failed trials whose release and order stamps are identical: 0 of 1.",
+                      self.section("Release and order stamps"))
+
+    def test_final_calls_released_before_the_order_are_told_by_how_they_ended(self):
+        self.add(record("00003-gate-final-end-hold", released=True, received=True,
+                        ended="held", first_verdict="wait"),
+                 audit=[RELEASE, ORDER_LINE], calls=[{"t": SEND, "event": "send"}],
+                 receiver=[{"event": "received", "monotonic_ns": ORDER - 9}])
+        text = self.section("Final calls released before the order")
+        self.assertIn("2 final calls have their release entry before the order's: 1 committed, "
+                      "1 held at its check, 0 aborted at their check.", text)
+        self.assertIn("- held: `00003-gate-final-end-hold`", text)
+
     def test_a_flagged_trial_says_what_else_ran(self):
         self.assertIn("- `00002-gate-final-end-kill`: fwupd used 110 ms of CPU.",
                       self.section("Flagged trials"))
