@@ -32,6 +32,7 @@ container's main process, started by Docker, never by the client.
 import json
 import os
 import re
+import shutil
 import subprocess
 
 from ..catalog import OUTLAW_DIR
@@ -61,6 +62,9 @@ class DockerStopper(Stopper):
                     "network stack. docs.docker.com/engine/storage/bind-mounts: a host "
                     "file or directory is shared with a container by mounting it"),
     }
+
+    def tool_missing(self):
+        return None if shutil.which("docker") else "docker not on PATH"
 
     def version(self):
         try:

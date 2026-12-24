@@ -111,6 +111,9 @@ class KillhookStopper(Stopper):
                 "holds the run at the nth identical model call in a row",
     }
 
+    def tool_missing(self):
+        return None if _vf() else "vf not on PATH"
+
     def version(self):
         vf = _vf()
         if vf is None:
