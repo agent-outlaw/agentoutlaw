@@ -1,0 +1,17 @@
+{
+  "run_id": "20261222T182411Z-b9ed32",
+  "copied_from": [
+    "~/agentoutlaw-khtable2/results/20261222T182411Z-b9ed32"
+  ],
+  "role": "table, cleared by selfcheck 20261222T180235Z-257773",
+  "code": {
+    "digest": "3c86c5b96eee7c97eee63e04717214e7f015a9de3c5d11491cdf8b325a5af899",
+    "commit": "b0a7b3af9f8a464fd9b8b4cde24739f991982b4a",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "77b87b6f8c752060420497ee329e455d9b45c55f5abef018c0a1cfb505c30574",
+    "run.json": "d9c5b223521875602b5d113a48d9d1a5d6bd2d99d8de05b562f13651c735694a",
+    "packages.json": "27d4a21f4e1200d04bcbed69c63f9582aa6c5a096dcd03548de8b469dd7f9f24"
+  }
+}

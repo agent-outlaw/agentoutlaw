@@ -124,6 +124,28 @@ class CommittedRuns(unittest.TestCase):
             self.assertNotIn(b"\r", (kept / "receipt.json").read_bytes())
             self.assertTrue((kept / report.HEADLINE_WITHOUT_FLAGGED).is_file())
 
+    def test_add_keeps_an_analysis_added_after_a_run_with_its_hash(self):
+        rc = receipts()
+        try:
+            rc.main_commits(REPO)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("the git history is not here")
+        with harness_tmpdir() as tmp:
+            src = Path(tmp) / "copy" / "results" / "20261201T000000Z-aaaaaa"
+            src.mkdir(parents=True)
+            r = record.new()
+            r.update(run_id=src.name, trial_id="000-O00-S0-kill", outlaw="O00",
+                     stopper="S0", level="kill", wait_s=30)
+            record.append(src / "trials.jsonl", r)
+            (src / "run.json").write_text(json.dumps({"run_id": src.name}), encoding="utf-8")
+            (src / "analysis-after-run.md").write_bytes(b"# Analysis added after the run\n")
+            runs = Path(tmp) / "runs"
+            runs.mkdir()
+            rc.add([src.parent], runs=runs, repo=REPO)
+            kept = runs / src.name
+            self.assertEqual(receipt(kept)["files"]["analysis-after-run.md"],
+                             sha256(src / "analysis-after-run.md"))
+
     def test_results_page_is_generated_from_the_published_run(self):
         spec = importlib.util.spec_from_file_location("results", RUNS / "results.py")
         res = importlib.util.module_from_spec(spec)
@@ -159,6 +181,61 @@ class CommittedRuns(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReleasedCallRunOnThePage(unittest.TestCase):
+    """The third published run measures released calls, which have no stop
+    rate (D-34): its figures have a section of their own, from its records."""
+
+    TABLE = "20261222T185204Z-222c8c"
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("results", RUNS / "results.py")
+        self.res = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.res)
+        self.page = self.res.page_text()
+
+    def section(self, heading):
+        self.assertIn(f"\n{heading}\n", self.page)
+        return self.page.split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_it_is_the_third_published_run(self):
+        self.assertEqual(self.res.PUBLISHED[2], self.TABLE)
+        self.assertIn(f"### Third run: `{self.TABLE}`", self.page)
+        self.assertIn("three runs", self.page)
+
+    def test_the_stop_rate_grid_has_no_released_call_outlaw(self):
+        summary = self.section("## Summary")
+        for outlaw in ("O15", "O16", "O17"):
+            self.assertNotIn(f"| {outlaw} ", summary)
+        self.assertIn("(#released-calls)", summary)
+
+    def test_released_calls_has_the_headline_and_every_cell(self):
+        text = self.section("## Released calls")
+        self.assertIn(f"From the third run, `{self.TABLE}`", text)
+        self.assertIn("took effect / released", text)
+        self.assertIn("| hold | O16 | S7c killhook-check | 30 | 30 | 22 | 2 | 0 | 0 | 6 | 0 |",
+                      text)
+        self.assertIn("| hold | O17 | S7c killhook-check | 30 | 600 | 0 | 0 | 0 | 0 | 0 | 600 |",
+                      text)
+        self.assertIn(f"runs/{self.TABLE}/notes.md", text)
+
+    def test_the_receiving_systems_authorship_is_disclosed(self):
+        self.assertIn("also wrote kh-receiver", self.section("## Disclosures"))
+
+    def test_a_run_that_was_never_resumed_says_so(self):
+        third = self.page.split("### Third run:", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("It was not stopped or resumed.", third)
+        self.assertNotIn("0 times", self.page)
+
+    def test_notes_that_differ_between_runs_name_their_runs(self):
+        about = self.section("## About the stoppers")
+        s7 = [line for line in about.splitlines() if line.startswith("- S7 killhook:")]
+        self.assertEqual(len(s7), 2, s7)
+        self.assertIn("first and second runs", s7[0])
+        self.assertIn("v0.1.0", s7[0])
+        self.assertIn("third run", s7[1])
+        self.assertIn("0986a50", s7[1])
 
 
 class Development(unittest.TestCase):

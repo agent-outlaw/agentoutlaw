@@ -70,6 +70,12 @@ class Stopper:
         trials are then skipped with the reason (D-32 (b))."""
         return None
 
+    def tool_missing(self):
+        """Why the tool's program is not there to run, or None. A trial that
+        would start it is then skipped with the reason (D-34). Apart from
+        ``unavailable``, which says what an installed tool cannot do."""
+        return None
+
     def version(self):
         raise NotImplementedError
 

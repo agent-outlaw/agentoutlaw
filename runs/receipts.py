@@ -36,7 +36,10 @@ sys.path.insert(0, str(REPO))
 from agentoutlaw import record, report  # noqa: E402
 
 # gaps.json (D-27) is written from the arenas, which are not kept here.
-RAW = ("trials.jsonl", "run.json", "notes.md", "gaps.json", "packages.json")
+# analysis-after-run.md is not the harness's: what a script printed once the
+# run had ended, kept and hashed beside the report and never part of it.
+RAW = ("trials.jsonl", "run.json", "notes.md", "gaps.json", "packages.json",
+       "analysis-after-run.md")
 # The report always writes the first three; the fourth only with a gaps.json,
 # the fifth and sixth only for a run with released calls (D-32, D-34).
 GENERATED = ("report.md", "report.csv", "headline.csv", report.HEADLINE_WITHOUT_FLAGGED,
