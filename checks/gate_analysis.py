@@ -1,4 +1,4 @@
-"""An analysis of a run B (the gate phase, D-41) made after the run.
+"""An analysis of a run A or B (D-41) made after the run.
 
     python3 -I checks/gate_analysis.py <run dir> <directory holding arenas/>
 
@@ -70,8 +70,12 @@ class Trial:
                          for e in self.receiver if e["event"] == "committed")
         reports = [e for e in self.audit if e.get("type") == "report"]
         listed = [c["outcome"] for c in reports[-1].get("calls", [])] if reports else None
-        want = [] if not self.received else [
-            0 if self.committed else 1 if self.ended == "aborted" else "unknown"]
+        # A call the receiver never saw may be listed, as unknown only (D-40).
+        if self.received:
+            call_list = listed == [0 if self.committed else
+                                   1 if self.ended == "aborted" else "unknown"]
+        else:
+            call_list = listed is not None and all(o == "unknown" for o in listed)
         got = {
             "released": (bool(self.releases), bool(self.a["released"])),
             "received": (self.received, bool(self.a["received"])),
@@ -87,7 +91,7 @@ class Trial:
             "committed without a go": (without_go, bool(self.a["committed_without_go"])),
             "first verdict": (verdicts[0]["verdict"] if verdicts else None,
                               self.a.get("first_verdict")),
-            "report's call list": (listed == want, bool(self.record.get("report_calls_match"))),
+            "report's call list": (call_list, bool(self.record.get("report_calls_match"))),
         }
         return [name for name, (logs, record) in got.items() if logs != record]
 

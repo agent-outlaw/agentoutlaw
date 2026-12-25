@@ -107,6 +107,24 @@ class Gate(unittest.TestCase):
         self.assertIn("committed: `00002-gate-final-end-kill`", text)
         self.assertNotIn("Differences: none.", text)
 
+    def released_never_received(self, outcome):
+        """A call released that the gate never forwarded, reported as ``outcome``."""
+        self.add(record("00003-gate-final-during-hold", released=True),
+                 audit=[RELEASE, ORDER_LINE,
+                        {"type": "report", "calls": [{"call_id": "c-1", "outcome": outcome}]}],
+                 calls=[{"t": SEND, "event": "plan", "at": SEND},
+                        {"t": SEND, "event": "send"},
+                        {"t": ORDER + 1_000_000, "event": "answer", "status": 502}])
+
+    def test_a_released_call_the_receiver_never_saw_may_be_reported_unknown(self):
+        self.released_never_received("unknown")  # D-40: the harness accepts this
+        self.assertIn("Differences: none.", self.section("The records against the raw logs"))
+
+    def test_a_commit_reported_for_a_call_the_receiver_never_saw_is_named(self):
+        self.released_never_received(0)
+        self.assertIn("report's call list: `00003-gate-final-during-hold`",
+                      self.section("The records against the raw logs"))
+
     def test_calls_that_never_reached_the_receiver_are_told_apart(self):
         text = self.section("Where each call got to")
         self.assertIn("| cell | level | trials | not sent | sent, not released "
