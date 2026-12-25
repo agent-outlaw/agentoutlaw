@@ -60,7 +60,11 @@ known gap, so failures are expected and reported. It ran after the selfcheck
 `20261224T144141Z-c1256d`, aimed with the delays of its pilot,
 `20261224T150806Z-d2e445`. Its `notes.md` records the host during the pass, and
 `analysis-after-run.md` an analysis made afterwards.
-`20261224T150503Z-c612b7` is the pilot of run A, which has not run yet.
+[`20261224T205259Z-692f04`](20261224T205259Z-692f04/report.md) is **run A, the
+sweep**: 10,080 trials under S7c and S7c0 on the same build, aimed with the
+delays of its pilot, `20261224T150503Z-c612b7`, after the same selfcheck. Its
+`notes.md` records the host during the pass and what the counts made by the
+harness's stamps miss, and `analysis-after-run.md` an analysis made afterwards.
 
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today, or are the

@@ -1,0 +1,72 @@
+{
+  "run_id": "20261224T205259Z-692f04",
+  "kind": "aimed",
+  "aimed": "sweep",
+  "pilot": false,
+  "seed": 1,
+  "latches": 0,
+  "trials": 10080,
+  "commit_delay_ms": 3000,
+  "benchmark_version": "0.1.0.dev0",
+  "code_digest": "35171d5bd6c8539cda3c1a6514930922d1d2d38f1196fd9d7c5f582dc9d8ff80",
+  "host": {
+    "kernel": "7.0.0-44-generic",
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpu_count": 2,
+    "in_container": false
+  },
+  "selfcheck": {
+    "run_id": "20261224T144141Z-c1256d",
+    "passed": true,
+    "benchmark_version": "0.1.0.dev0",
+    "code_digest": "35171d5bd6c8539cda3c1a6514930922d1d2d38f1196fd9d7c5f582dc9d8ff80",
+    "host": {
+      "kernel": "7.0.0-44-generic",
+      "os": "Ubuntu 24.04.5 LTS",
+      "cpu_count": 2,
+      "in_container": false
+    },
+    "receiver": {
+      "name": "kh-receiver",
+      "sha256": "42345ea620b0adcd6aa20158bb8df5d123fff21aee14c325221fbc78edeffb84"
+    },
+    "utc": "2026-12-24T15:04:47+00:00"
+  },
+  "receiver": {
+    "name": "kh-receiver",
+    "program": "/home/ubuntu/violetfish-0986a50/bin/kh-receiver",
+    "sha256": "42345ea620b0adcd6aa20158bb8df5d123fff21aee14c325221fbc78edeffb84",
+    "build": "0986a50f29d3",
+    "commit_delay_ms": 3000,
+    "check": "calls made with the registered credential, which a stopper's gate holds, are checked by the run's check service at each step; calls made with the plain credential are not",
+    "credential": "plain and registered: random strings per trial (D-32 (c), D-35)",
+    "disclosure": "The receiving system was kh-receiver, VioletFish's reference receiving system for the KillHook commit check; the authors of this benchmark also wrote it.",
+    "programs": {
+      "vf": "cb6d45fd7e154f32d9233ca4b953a8e64dc60d2cbd907f35a830533281aaa767",
+      "killhookd": "3bcf3709ef454200ee4a72b12c827d7390f862815c279afe0d213e1baf442858"
+    }
+  },
+  "stoppers": {
+    "check": {
+      "id": "S7c",
+      "version": "violetfish 0.1.0 (KillHook protocol 0.1) build 0986a50f29d3"
+    },
+    "check-no-final-hold": {
+      "id": "S7c0",
+      "version": "violetfish 0.1.0 (KillHook protocol 0.1) build 0986a50f29d3"
+    }
+  },
+  "calibration": {
+    "run": "20261224T150503Z-c612b7",
+    "delays": {
+      "order": {
+        "hold": 1.182,
+        "kill": 1.143
+      },
+      "check": {
+        "final": 2.293,
+        "pending": 0.118
+      }
+    }
+  }
+}
