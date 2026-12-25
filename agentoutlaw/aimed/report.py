@@ -143,7 +143,10 @@ def _title(meta):
 
 def _head(meta, records):
     errors = sum(1 for r in records if r.get("error"))
-    stoppers = ", ".join(f"{s['id']} ({s['version']})" for s in meta["stoppers"].values())
+    # run.json lists every stopper set up: name the ones with a trial recorded.
+    ran = {r.get("stopper") for r in records}
+    stoppers = ", ".join(f"{s['id']} ({s['version']})" for s in meta["stoppers"].values()
+                         if s["id"] in ran) or "none, as no trial is recorded"
     cal = meta["calibration"]
     delays = "; ".join(f"{what} " + ", ".join(f"{k} {v} ms" for k, v in got.items())
                        for what, got in cal["delays"].items())

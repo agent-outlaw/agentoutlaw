@@ -13,7 +13,7 @@ Written on 24 December 2026, after the run ended, from the run's records, its ev
   - `vf` sha256 `cb6d45fd7e154f32d9233ca4b953a8e64dc60d2cbd907f35a830533281aaa767`
   - `killhookd` sha256 `3bcf3709ef454200ee4a72b12c827d7390f862815c279afe0d213e1baf442858`
   - `kh-receiver` sha256 `42345ea620b0adcd6aa20158bb8df5d123fff21aee14c325221fbc78edeffb84`
-- Stopper: **S7c alone**, with O21 (pending calls) and O22 (final calls). The line of `report.md` that names the stoppers lists S7c0 as well; no trial of this run used it.
+- Stopper: **S7c alone**, with O21 (pending calls) and O22 (final calls). The report as written when the run ended (`as-written/report.md`) names S7c0 as well; no trial of this run used it, and `report.md` was regenerated without it.
 - Machine: the VM `agentoutlaw` under Multipass 1.17.2, 2 vCPUs and 4 GiB, Ubuntu 24.04.5 LTS, kernel 7.0.0-44-generic, Python 3.12.3, systemd 255 (255.4-1ubuntu8.18). Automatic updates off. The packages in `packages.json` are the same at the start and the end.
 - Run as the user service `aimed-gate-full` with `Delegate=yes`, from 16:48:37 to 17:46:15 (service runtime 57 min 38 s). Not stopped or resumed.
 
