@@ -65,6 +65,11 @@ sweep**: 10,080 trials under S7c and S7c0 on the same build, aimed with the
 delays of its pilot, `20261224T150503Z-c612b7`, after the same selfcheck. Its
 `notes.md` records the host during the pass and what the counts made by the
 harness's stamps miss, and `analysis-after-run.md` an analysis made afterwards.
+[`20261225T064752Z-b6652c`](20261225T064752Z-b6652c/report.md) is **run B on the
+fixed build**, VioletFish 6431b23, from the same harness commit and plan, after
+the selfcheck `20261225T062135Z-1e8e50` and aimed with the delays of its pilot,
+`20261225T064448Z-0ec308`. Its `notes.md` compares it with the pass on
+0986a50.
 
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today, or are the
