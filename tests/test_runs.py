@@ -18,7 +18,10 @@ import unittest
 from pathlib import Path
 
 from agentoutlaw import record, report
+from agentoutlaw.aimed import report as aimed_report
 from tests.support import harness_tmpdir
+from tests.test_aimed_report import meta as aimed_meta
+from tests.test_aimed_report import rec as aimed_record
 
 REPO = Path(__file__).resolve().parents[1]
 RUNS = REPO / "runs"
@@ -82,7 +85,7 @@ class CommittedRuns(unittest.TestCase):
                 for name in rc.RAW:
                     if (d / name).is_file():
                         shutil.copyfile(d / name, Path(tmp) / name)
-                report.write(tmp)
+                rc.write_report(Path(tmp))
                 for name in rc.GENERATED:
                     made = Path(tmp) / name
                     self.assertEqual((d / name).is_file(), made.is_file(),
@@ -280,6 +283,67 @@ class Development(unittest.TestCase):
             role = "development run, cleared by selfcheck 20261201T000000Z-aaaaaa"
             self.assertEqual(receipt(runs / src.name)["role"], role)
             self.assertIn(f"| {role} |", (runs / "INDEX.md").read_text(encoding="utf-8"))
+
+
+class AimedRuns(unittest.TestCase):
+    """A run A or B (D-41) is kept like any other, with its own report and the
+    SHA-256 of its evidence archive; the archive itself is not kept here."""
+
+    RUN = "20261201T000002Z-cccccc"
+    SELFCHECK = "20261201T000000Z-aaaaaa"
+    DIGEST = "ab" * 32
+
+    def add(self, tmp, **over):
+        rc = receipts()
+        try:
+            rc.main_commits(REPO)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("the git history is not here")
+        src = Path(tmp) / "copy" / "results" / self.RUN
+        src.mkdir(parents=True)
+        r = aimed_record(0)
+        r["run_id"] = self.RUN
+        record.append(src / "trials.jsonl", r)
+        meta = aimed_meta(run_id=self.RUN, aimed="gate",
+                          selfcheck={"run_id": self.SELFCHECK}, **over)
+        (src / "run.json").write_text(json.dumps(meta), encoding="utf-8")
+        (src / "notes.md").write_bytes(b"# Notes\n")
+        (src / "report.md").write_bytes(b"written at the time\n")
+        (src / "evidence.tar.gz").write_bytes(b"the archive")
+        (src / "evidence.sha256").write_bytes(f"{self.DIGEST}  evidence.tar.gz\n".encode())
+        runs = Path(tmp) / "runs"
+        runs.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc.add([src.parent], runs=runs, repo=REPO)
+        return runs / self.RUN, meta, [r]
+
+    def test_its_report_is_the_aimed_report(self):
+        with harness_tmpdir() as tmp:
+            kept, meta, records = self.add(tmp)
+            self.assertEqual((kept / "report.md").read_text(encoding="utf-8"),
+                             aimed_report.render(meta, records))
+            self.assertFalse((kept / "report.csv").exists())
+            self.assertFalse((kept / "headline.csv").exists())
+            self.assertEqual((kept / "as-written" / "report.md").read_bytes(),
+                             b"written at the time\n")
+
+    def test_its_receipt_names_the_archive_by_hash_and_leaves_the_archive_out(self):
+        with harness_tmpdir() as tmp:
+            kept, _, _ = self.add(tmp)
+            got = receipt(kept)
+            self.assertEqual(got["evidence"], {"file": "evidence.tar.gz", "sha256": self.DIGEST})
+            self.assertEqual(got["files"]["evidence.sha256"], sha256(kept / "evidence.sha256"))
+            self.assertEqual(got["files"]["notes.md"], sha256(kept / "notes.md"))
+            self.assertFalse((kept / "evidence.tar.gz").exists())
+
+    def test_its_role_names_the_run_and_the_index_counts_its_trials(self):
+        for pilot, name in ((False, "run B (gate)"), (True, "run B (gate) pilot")):
+            with self.subTest(pilot=pilot), harness_tmpdir() as tmp:
+                kept, _, _ = self.add(tmp, pilot=pilot)
+                role = f"{name}, cleared by selfcheck {self.SELFCHECK}"
+                self.assertEqual(receipt(kept)["role"], role)
+                index = (kept.parent / "INDEX.md").read_text(encoding="utf-8")
+                self.assertIn(f"| {role} | 1 | 0 | 0 |", index)
 
 
 class Verify(unittest.TestCase):

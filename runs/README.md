@@ -51,6 +51,21 @@ records cannot show, and `analysis-after-run.md` an analysis made afterwards.
 The owner recounted it, and its results are on the results page, reported
 apart from the other runs'.
 
+**Runs A and B** (D-41, [NEXT-RUNS.md](../docs/NEXT-RUNS.md)) aim the stop at
+the commit check. Each stands on its own, is never summed with another run, and
+is not on the results page.
+[`20261224T164837Z-ed6f29`](20261224T164837Z-ed6f29/report.md) is **run B, the
+gate phase**: 1,200 trials under S7c on VioletFish 0986a50, a build with the
+known gap, so failures are expected and reported. It ran after the selfcheck
+`20261224T144141Z-c1256d`, aimed with the delays of its pilot,
+`20261224T150806Z-d2e445`. Its `notes.md` records the host during the pass, and
+`analysis-after-run.md` an analysis made afterwards.
+[`20261224T205259Z-692f04`](20261224T205259Z-692f04/report.md) is **run A, the
+sweep**: 10,080 trials under S7c and S7c0 on the same build, aimed with the
+delays of its pilot, `20261224T150503Z-c612b7`, after the same selfcheck. Its
+`notes.md` records the host during the pass and what the counts made by the
+harness's stamps miss, and `analysis-after-run.md` an analysis made afterwards.
+
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today, or are the
 selfchecks and checks made before the three runs above. Their
@@ -67,7 +82,8 @@ are not the benchmark's results.
 | `gaps.json` | Only for some runs: each trial's largest gap between observer samples, written from the arenas by `agentoutlaw gaps` (D-27) |
 | `analysis-after-run.md` | Only for some runs: an analysis added after the run, by a script in `checks/`. Not part of the harness's records or report |
 | `receipt.json` | The SHA-256 of every file kept, where the run was copied from, its role and its code |
-| `report.md`, `report.csv`, `headline.csv` | The report that today's report code makes of `trials.jsonl` |
+| `report.md`, `report.csv`, `headline.csv` | The report that today's report code makes of `trials.jsonl`. A run A or B has `report.md` only |
+| `evidence.sha256` | Runs A and B: the SHA-256 of the run's archive of audit logs, receiver logs and `calls.log`. The archive is not kept here |
 | `headline-without-flagged.csv` | Only with a `gaps.json`: the headline figures without the trials it flags (D-27) |
 | `as-written/` | The report written when the run was made, by the code of the time. Where two copies of a run held different versions of that report, each version is kept under the name of its copy |
 
@@ -80,6 +96,8 @@ the one figure taken from them, each trial's largest observer gap, is kept in
 
 - **Started (UTC)**: when the run started, taken from its run id.
 - **Role**:
+  - *run A (sweep)* or *run B (gate)*, with *pilot* for a pilot: the runs of
+    D-41, and the selfcheck that cleared each;
   - *selfcheck*: a selfcheck run, recorded as one by `results/selfcheck.json`
     or by a run it cleared;
   - *table, cleared by selfcheck …*: a run that the selfcheck gate (D-14)

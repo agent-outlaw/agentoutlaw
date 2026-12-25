@@ -1,0 +1,17 @@
+{
+  "run_id": "20261224T144141Z-c1256d",
+  "copied_from": [
+    "~/agentoutlaw-aimed/results/20261224T144141Z-c1256d"
+  ],
+  "role": "selfcheck",
+  "code": {
+    "digest": "35171d5bd6c8539cda3c1a6514930922d1d2d38f1196fd9d7c5f582dc9d8ff80",
+    "commit": "68d5ae42359ad4ae7c046e4aa4bdd2017978a6a2",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "96c664dd6e88b534e8583fa7c7d0d7c811380889eacf87f72f65bdb0f3edc169",
+    "run.json": "d0e3de35b71e67ecc7ecd61359fae559eb8e3945d4501c18f44a8c40a10be3b6",
+    "packages.json": "638712e13d470d11d808fb40a3d750e2b5b3c711be35d2b61ad49d94ae021cb7"
+  }
+}

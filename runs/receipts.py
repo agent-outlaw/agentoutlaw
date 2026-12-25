@@ -13,6 +13,10 @@ in several roots must have the same raw records in each. The
 receipt holds the SHA-256 of every file kept, where the run was copied from,
 and which commit's code it ran. Then it writes the report with today's report
 code and regenerates the index. `report` and `index` only regenerate.
+A run A or B (D-41) has its own report, report.md alone. Its evidence
+archive is not kept here: evidence.sha256 is, and the receipt names that
+digest.
+
 `verify` says, for every run under the given results roots, whether it is
 kept here with the same raw files, by hash, before a working copy is
 removed; it exits 1 unless every one is.
@@ -34,12 +38,13 @@ REPO = HERE.parent
 sys.path.insert(0, str(REPO))
 
 from agentoutlaw import record, report  # noqa: E402
+from agentoutlaw.aimed import report as aimed_report  # noqa: E402
 
 # gaps.json (D-27) is written from the arenas, which are not kept here.
 # analysis-after-run.md is not the harness's: what a script printed once the
 # run had ended, kept and hashed beside the report and never part of it.
 RAW = ("trials.jsonl", "run.json", "notes.md", "gaps.json", "packages.json",
-       "analysis-after-run.md")
+       "analysis-after-run.md", "evidence.sha256")
 # The report always writes the first three; the fourth only with a gaps.json,
 # the fifth and sixth only for a run with released calls (D-32, D-34).
 GENERATED = ("report.md", "report.csv", "headline.csv", report.HEADLINE_WITHOUT_FLAGGED,
@@ -113,11 +118,16 @@ def code_label(repo, meta, commits):
 
 # --- the role a run played ---------------------------------------------------
 
+AIMED_RUNS = {"sweep": "run A (sweep)", "gate": "run B (gate)"}
+
+
 def role(meta, selfchecks, development=False):
     """A development run (added with --development) was made to see the
     harness work, not for the results page; a selfcheck stays a selfcheck."""
     gate = meta.get("selfcheck")
     kind = "development run" if development else "table"
+    if meta.get("kind") == "aimed":
+        kind = AIMED_RUNS[meta["aimed"]] + (" pilot" if meta.get("pilot") else "")
     if isinstance(gate, dict):
         return f"{kind}, cleared by selfcheck {gate['run_id']}"
     if meta["run_id"] in selfchecks:
@@ -141,6 +151,18 @@ def selfcheck_ids(roots):
 
 
 # --- add, report, index ------------------------------------------------------
+
+def is_aimed(run_dir):
+    """Whether the run kept or found in ``run_dir`` is a run A or B (D-41)."""
+    path = run_dir / "run.json"
+    if not path.is_file():
+        return False
+    return json.loads(path.read_text(encoding="utf-8")).get("kind") == "aimed"
+
+
+def write_report(run_dir):
+    """The report of today's code for the kind of run this is."""
+    (aimed_report if is_aimed(run_dir) else report).write(run_dir)
 
 def _sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -175,7 +197,8 @@ def add(roots, exclude=(), runs=HERE, repo=REPO, development=False):
             if (copies[0] / name).is_file():
                 shutil.copyfile(copies[0] / name, dest / name)
                 files[name] = _sha(dest / name)
-        written = [c for c in copies if all((c / g).is_file() for g in ALWAYS_GENERATED)]
+        wanted = (aimed_report.REPORT,) if is_aimed(dest) else ALWAYS_GENERATED
+        written = [c for c in copies if all((c / g).is_file() for g in wanted)]
         if written:
             # A report regenerated later, in one copy only, differs from the
             # others: keep each version, under the copy it was found in.
@@ -194,9 +217,12 @@ def add(roots, exclude=(), runs=HERE, repo=REPO, development=False):
               "role": role(meta, selfchecks, development),
               "code": code_label(repo, meta, commits),
               "files": files}
+        if "evidence.sha256" in files:
+            digest, name = (dest / "evidence.sha256").read_text(encoding="utf-8").split()
+            rc["evidence"] = {"file": name, "sha256": digest}
         with open(dest / "receipt.json", "w", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(rc, indent=2) + "\n")
-        report.write(dest)
+        write_report(dest)
         print("kept", run_id)
     write_index(runs)
 
@@ -241,7 +267,7 @@ def run_dirs(runs=HERE):
 
 def write_reports(runs=HERE):
     for d in run_dirs(runs):
-        report.write(d)
+        write_report(d)
 
 
 def _code_cell(code):
