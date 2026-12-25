@@ -161,6 +161,26 @@ class Gate(unittest.TestCase):
         self.assertIn("Failed trials whose release and order stamps are identical: 0 of 1.",
                       self.section("Release and order stamps"))
 
+    def with_build_times(self):
+        """The records of a build that writes its own times (D-261)."""
+        for r in self.records:
+            r["aimed"]["order_mono_ns"] = ORDER
+        lines(self.run_dir / "trials.jsonl", self.records)
+
+    def test_a_build_that_writes_times_is_said_to_with_no_failed_trial(self):
+        self.records[1]["aimed"]["fails"] = False
+        self.with_build_times()
+        text = self.section("Release and order times")
+        self.assertIn("Every order's time is the build's own (`mono_ns`, D-261).", text)
+        self.assertNotIn("No record has a time of writing",
+                         analysis().render(self.run_dir, self.ev))
+
+    def test_a_failed_trials_stop_is_the_builds_own_time_where_it_writes_one(self):
+        self.with_build_times()
+        text = self.section("The failed trials")
+        self.assertIn("by the build's own time.", text)
+        self.assertNotIn("harness's stamp", text)
+
     def test_final_calls_released_before_the_order_are_told_by_how_they_ended(self):
         self.add(record("00003-gate-final-end-hold", released=True, received=True,
                         ended="held", first_verdict="wait"),

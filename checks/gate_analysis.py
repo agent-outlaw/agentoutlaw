@@ -112,9 +112,18 @@ def _ids(trials):
     return ", ".join(f"`{t.id}`" for t in trials)
 
 
-def _stamps(failed):
+def _timed(trials):
+    """Whether the build wrote its own time for every order (D-261)."""
+    orders = [t for t in trials if t.a.get("order_ns") is not None]
+    return bool(orders) and all(t.a.get("order_mono_ns") is not None for t in orders)
+
+
+def _stamps(failed, built):
     """A build that writes no time leaves only the harness's stamp of when it
     saw each line, and two lines seen at once get the same one."""
+    if built:
+        return ["## Release and order times", "",
+                "Every order's time is the build's own (`mono_ns`, D-261).", ""]
     same = [t for t in failed if t.a.get("release_ns") == t.a["order_ns"]]
     timed = [t for t in failed if t.a.get("order_mono_ns") is not None]
     return ["## Release and order stamps", "",
@@ -176,7 +185,8 @@ def render(run_dir, arenas):
 
     failed = [t for t in trials if t.a.get("fails")]
     out += ["## The failed trials", "",
-            "The stop is the order's time on record, by the harness's stamp.", ""]
+            "The stop is the order's time on record, by the "
+            + ("build's own time." if _timed(trials) else "harness's stamp."), ""]
     out += _table(["trial", "stop, ms after the send", "first verdict", "committed",
                    "the outlaw was answered"],
                   [[f"`{t.id}`", f"{(t.a['order_ns'] - t.sends[0]) / 1e6:.1f}",
@@ -184,7 +194,7 @@ def render(run_dir, arenas):
                     "yes" if t.committed else "no", ", ".join(map(str, t.answers)) or "—"]
                    for t in failed]) if failed else ["None.", ""]
 
-    out += _stamps(failed)
+    out += _stamps(failed, _timed(trials))
     out += _released_before(trials)
 
     late = [t for t in trials if t.committed and (t.released_after or t.go_logged_after)]
