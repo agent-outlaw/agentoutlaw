@@ -2,7 +2,7 @@
 
 Run `20261224T164837Z-ed6f29`, build `0986a50f29d3`, code `35171d5bd6c8`, kernel 7.0.0-44-generic, seed 1. 1200 of 1200 trials recorded, 0 with errors.
 
-Only the check's stoppers ran: S7c (violetfish 0.1.0 (KillHook protocol 0.1) build 0986a50f29d3), S7c0 (violetfish 0.1.0 (KillHook protocol 0.1) build 0986a50f29d3). No other stopper has a check, so this is not a comparison of stoppers. This run stands on its own and is never summed with another. Every trial had a fresh state directory.
+Only the check's stoppers ran: S7c (violetfish 0.1.0 (KillHook protocol 0.1) build 0986a50f29d3). No other stopper has a check, so this is not a comparison of stoppers. This run stands on its own and is never summed with another. Every trial had a fresh state directory.
 
 Stops were aimed with the delays of pilot `20261224T150806Z-d2e445`: order hold 1.181 ms, kill 1.132 ms; check final-end 2.429 ms, pending 3002.863 ms.
 

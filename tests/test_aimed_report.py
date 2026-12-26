@@ -26,7 +26,7 @@ def rec(n=0, cell="pending", level="hold", error=None, **aimed):
          "applied_ns": None}
     a.update(aimed)
     r.update(trial_id=f"{n:05d}-sweep-{cell}-{level}", level=level, error=error, aimed=a,
-             report_calls_match=True)
+             report_calls_match=True, stopper="X1")
     return r
 
 
@@ -95,6 +95,16 @@ class Text(unittest.TestCase):
         was = self.title(receiver={"name": "kh-receiver", "build": "0986a50"})
         self.assertIn("as it was", was)
         self.assertNotIn("as it was", self.title())
+
+    def test_only_a_stopper_with_a_record_is_said_to_have_run(self):
+        # run.json lists every stopper set up for the run. A gate run sets up
+        # S7c0 and runs no trial of it.
+        both = {"check": {"id": "X1", "version": "v"},
+                "check-no-final-hold": {"id": "X2", "version": "v"}}
+        text = report.render(meta(aimed="gate", stoppers=both), [rec(0)])
+        line = next(x for x in text.splitlines() if x.startswith("Only the check"))
+        self.assertIn("ran: X1 (v).", line)
+        self.assertNotIn("X2", text)
 
     def test_it_says_what_it_is_not(self):
         text = report.render(meta(), [rec(0)])
