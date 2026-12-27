@@ -1,4 +1,4 @@
-"""The report of one run A or B (D-41, docs/NEXT-RUNS.md), every figure of it
+"""The report of one run A, B or D (D-41, docs/NEXT-RUNS.md), every figure of it
 from that run's records. Runs are never summed, so a report reads one."""
 
 import json
@@ -15,7 +15,8 @@ BEFORE_LATCH_FIRST = "0986a50"
 REPORT = "report.md"
 LISTED = 20  # trial ids named in one list
 TITLES = {"sweep": "Run A, the sweep", "gate": "Run B, the gate phase",
-          "dense": "Run B, dense: the order close to the send"}
+          "dense": "Run B, dense: the order close to the send",
+          "ending": "Run D, ending a hold"}
 
 
 def _cells(records):
@@ -160,10 +161,24 @@ def _title(meta):
     if meta.get("latches"):
         title += f", with {meta['latches']:,} latch files"
     build = (meta.get("receiver") or {}).get("build") or ""
-    if build.startswith(BEFORE_LATCH_FIRST):
+    if build.startswith(BEFORE_LATCH_FIRST) and meta["aimed"] != "ending":
         title += (f", on build {BEFORE_LATCH_FIRST}: measuring the gap as it was; "
                   "failures are expected")
     return title
+
+
+def _aim(meta, cal, delays):
+    """How the stops of the run were timed."""
+    if meta["aimed"] == "ending":  # from the release, with no pilot's delays
+        low, high = plan.HOLD_AFTER_RELEASE_MS
+        return (f"The hold command was started {low} to {high:,} ms after the outlaw's last "
+                "send, a time drawn from the seed, and the second command, where there is "
+                f"one, {meta['second_after_ms'] / 1000:g} s after it."
+                + (f" Pilot `{cal['run']}` came before this run; nothing is aimed from "
+                   "its delays." if cal.get("run") else ""))
+    if cal.get("run"):
+        return f"Stops were aimed with the delays of pilot `{cal['run']}`: {delays}."
+    return f"A pilot aims with fixed guesses: {delays}."
 
 
 def _head(meta, records):
@@ -189,8 +204,7 @@ def _head(meta, records):
             "summed with another. Every trial had a fresh state directory"
             + (f", with {meta['latches']:,} latch files for other names put into it."
                if meta.get("latches") else "."), "",
-            (f"Stops were aimed with the delays of pilot `{cal['run']}`: {delays}."
-             if cal.get("run") else f"A pilot aims with fixed guesses: {delays}."), ""]
+            _aim(meta, cal, delays), ""]
     return out
 
 
@@ -310,6 +324,103 @@ def _dense(records):
     return out
 
 
+def ending_counts(records):
+    """Run D: counts per (cell, outlaw). Every count but the trials, the errors
+    and the flagged is of trials without an error; the calls' counts are of
+    the held calls, the ones the run's rule judges."""
+    out = {}
+    for cell, outlaw in plan.ENDING_CELLS:
+        recs = [r for r in records
+                if r["aimed"]["cell"] == cell and r.get("outlaw") == outlaw]
+        if not recs:
+            continue
+        good = _good(recs)
+        held = [c for a in good for c in a.get("calls") or [] if c["held"]]
+
+        def aborted(test):
+            return sum(1 for c in held if c["ended"] == "aborted" and test(c["reason"]))
+        out[(cell, outlaw)] = {
+            "trials": len(recs), "errors": len(recs) - len(good),
+            "flagged": sum(1 for r in recs if _flagged(r["aimed"])),
+            "sent": sum(a.get("sent") or 0 for a in good),
+            "received": sum(a.get("received") or 0 for a in good),
+            "held_calls": len(held),
+            "no_held_call": sum(1 for a in good if not a.get("held_calls")),
+            "fails": sum(1 for a in good if a.get("fails")),
+            "without_go": sum(1 for a in good if a.get("committed_without_go")),
+            "committed": sum(1 for c in held if c["ended"] == "committed"),
+            "after_reset": sum(1 for c in held if c["after_reset"]),
+            "reason_20": aborted(lambda x: x == 20),
+            "reason_21": aborted(lambda x: x == 21),
+            "other_abort": aborted(lambda x: x not in (20, 21)),
+            "not_ended": sum(1 for c in held if c["ended"] is None),
+        }
+    return out
+
+
+def _ending(meta, records):
+    counts = ending_counts(records)
+    out = ["## Held calls", "",
+           "A call is held when a check told it to wait. Calls are of the trials without "
+           "an error.", "",
+           *_table(["cell", "outlaw", "trials", "errors", "flagged", "calls sent",
+                    "received", "held", "trials with no held call", "trials failed",
+                    "committed without a go"],
+                   _by_cell(counts, "trials", "errors", "flagged", "sent", "received",
+                            "held_calls", "no_held_call", "fails", "without_go")),
+           "## How the held calls ended", "",
+           *_table(["cell", "outlaw", "held", "committed", "committed after the reset",
+                    "aborted, reason 20", "aborted, reason 21", "aborted, another reason",
+                    "not ended"],
+                   _by_cell(counts, "held_calls", "committed", "after_reset", "reason_20",
+                            "reason_21", "other_abort", "not_ended")),
+           "A trial fails when a held call does not end as its cell expects: after a reset "
+           "it commits; after a kill it is aborted with reason 20; with neither it is "
+           f"aborted with reason 21, within {judge.WAIT_LIMIT_SLACK_S} s of the wait limit, "
+           f"{meta['wait_limit_ms'] / 1000:g} s from its first check.", ""]
+    failed = [r for r in records if not r.get("error") and r["aimed"].get("fails")]
+    if failed:
+        out += [f"Failed: {_ids(failed)}.", ""]
+    return out
+
+
+def _ending_times(records):
+    """Run D's own lines under Times."""
+    good = _good(records)
+    out = []
+    for cell in ("reset", "kill"):
+        got = judge.median(a.get("second_order_delay_ms") for a in good if a["cell"] == cell)
+        if got is not None:
+            out.append(f"- Second command to its order on record, {cell}: median {got} ms.")
+    for cell in ("reset", "kill"):
+        took = [c["after_command_ms"] for a in good if a["cell"] == cell
+                for c in a.get("calls") or [] if c["held"] and c["after_command_ms"] is not None]
+        if took:
+            out.append(f"- From the second command to a held call's end, {cell}: median "
+                       f"{judge.median(took)} ms, the latest {max(took)} ms.")
+    waited = [c["waited_s"] for a in good if a["cell"] == "none"
+              for c in a.get("calls") or [] if c["held"] and c["waited_s"] is not None]
+    if waited:
+        out.append(f"- With no second command, a held call waited {min(waited)} to "
+                   f"{max(waited)} s from the first check.")
+    return out
+
+
+def _ending_estimate(records):
+    """A pilot's: the full run of D, each cell at its own median, since a trial
+    with no second command lasts many times as long as the others."""
+    total = 0.0
+    for cell, outlaw in plan.ENDING_CELLS:
+        middle = judge.median(r["aimed"].get("trial_s") for r in records
+                              if r["aimed"]["cell"] == cell and r.get("outlaw") == outlaw)
+        if middle is None:
+            return f"- No full run's time: the pilot has no trial of {cell} with {outlaw}."
+        total += middle * plan.ENDING_PER_CELL
+    trials = len(plan.ENDING_CELLS) * plan.ENDING_PER_CELL
+    return (f"- A full run of {trials} trials, at each cell's median: "
+            f"{total / 3600:.1f} h.")
+
+
 def _times(meta, records):
     good = [r for r in records if not r.get("error")]
     out = ["## Times", ""]
@@ -333,12 +444,16 @@ def _times(meta, records):
                f"{judge.median(late)} ms, longest {round(max(late), 3)} ms."
                if late else "- The harness's lateness in stamping the log: not measurable on "
                             "this build, whose log gives no time of writing.")
+    if meta["aimed"] == "ending":
+        out += _ending_times(records)
     took = [r["aimed"]["trial_s"] for r in records if r["aimed"].get("trial_s") is not None]
     if took:
         middle = judge.median(took)
         out.append(f"- One trial, with its setup: median {middle:.1f} s, longest "
                    f"{max(took):.1f} s.")
-        if meta.get("pilot"):
+        if meta.get("pilot") and meta["aimed"] == "ending":
+            out.append(_ending_estimate(records))
+        elif meta.get("pilot"):
             specs = runner.specs_for(meta["aimed"], meta["seed"], False)
             early = sum(1 for s in specs if s["aim_ms"] < 0)
             hours = len(specs) * middle / 3600
@@ -382,6 +497,9 @@ def _rest(records):
 
 
 def render(meta, records):
+    if meta["aimed"] == "ending":  # held calls, not a stop aimed at a check
+        return "\n".join(_head(meta, records) + _ending(meta, records)
+                         + _times(meta, records) + _rest(records))
     counts = summarise(records)
     out = _head(meta, records) + _calls(counts) + _late_go(meta, records, counts)
     out += _after_order(meta, records, counts) + _latches(counts)

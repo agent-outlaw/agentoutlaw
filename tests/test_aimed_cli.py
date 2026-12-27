@@ -37,6 +37,11 @@ class Arguments(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("--pilot", err)
 
+    def test_run_d_takes_the_same_arguments(self):
+        code, _, err = call("aimed", "ending", "--receiver", "x")
+        self.assertEqual(code, 2)
+        self.assertIn("--pilot", err)
+
     def test_a_run_needs_a_receiving_system_that_checks(self):
         code, _, err = call("aimed", "sweep", "--pilot")
         self.assertEqual(code, 2)

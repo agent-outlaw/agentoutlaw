@@ -1,4 +1,4 @@
-"""Runs A and B as a whole (D-41, docs/NEXT-RUNS.md): the trials in the plan's
+"""Runs A, B and D as a whole (D-41, docs/NEXT-RUNS.md): the trials in the plan's
 order, stopped after 20 errors in a row, finished by ``resume``; the aim
 delays of a full run taken from a pilot; and the evidence in one file.
 
@@ -28,7 +28,8 @@ ARCHIVE = "evidence.tar.gz"
 def specs_for(kind, seed, pilot):
     if pilot:
         return plan.pilot(kind, seed)
-    return {"sweep": plan.sweep, "gate": plan.gate, "dense": plan.dense}[kind](seed)
+    return {"sweep": plan.sweep, "gate": plan.gate, "dense": plan.dense,
+            "ending": plan.ending}[kind](seed)
 
 
 def trial_id(n, spec):
@@ -72,7 +73,8 @@ def calibration_refusal(cal, records, meta):
     if len(records) < plan.PILOT_TRIALS:
         return f"the pilot finished only {len(records)} of {plan.PILOT_TRIALS} trials"
     got = calibration(records)
-    for level in plan.LEVELS:
+    # Run D only ever holds first, so its pilot has no other level.
+    for level in ("hold",) if meta["aimed"] == "ending" else plan.LEVELS:
         if level not in got["order"]:
             return f"the pilot has no order delay at {level}"
     if meta["aimed"] == "sweep":  # run B aims at the send and the hold, not the check
@@ -189,12 +191,13 @@ def _go(run_dir, meta, done, rcv, stoppers, progress):
 
 def run(kind, seed, receiver_, pilot=False, calibration_run=None, latches=0,
         results_root=None, progress=None, selfcheck=None):
-    """Run A ("sweep"), B ("gate") or B's denser plan ("dense"), or its pilot. A full run takes its aim
-    delays from ``calibration_run``, a pilot in the same results folder.
-    Returns the run directory."""
+    """Run A ("sweep"), B ("gate"), B's denser plan ("dense") or D ("ending"),
+    or its pilot. A full run is refused without ``calibration_run``, a pilot in
+    the same results folder, from which A and B take their aim delays; D aims
+    from the release and takes none. Returns the run directory."""
     harness._may_run()
     if receiver_ is None or not receiver_.checks:
-        raise RuntimeError("runs A and B need a receiving system that checks every call")
+        raise RuntimeError("runs A, B and D need a receiving system that checks every call")
     if kind not in plan.KINDS:
         raise RuntimeError(f"no run of kind {kind!r}")
     results_root = Path(harness.RESULTS if results_root is None else results_root).resolve()
@@ -204,6 +207,8 @@ def run(kind, seed, receiver_, pilot=False, calibration_run=None, latches=0,
         "run_id": run_id, "kind": "aimed", "aimed": kind, "pilot": pilot, "seed": seed,
         "latches": latches, "trials": len(specs_for(kind, seed, pilot)),
         "commit_delay_ms": receiver.COMMIT_DELAY_MS,
+        **({"second_after_ms": trial.Context.second_after_ms,
+            "wait_limit_ms": trial.Context.wait_limit_ms} if kind == "ending" else {}),
         "benchmark_version": __version__, "code_digest": harness.code_digest(),
         "host": record.host_info(), "selfcheck": selfcheck,
         **identity(receiver_, stoppers),

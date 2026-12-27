@@ -240,6 +240,9 @@ takes about 2.6 hours.
 with D-261 the order ids each verdict applied. A commit after a reset is also a
 commit after the stop; a new field says it followed the reset.
 
+**Built** as `agentoutlaw aimed ending`, 27 December 2026. What this section
+leaves open, and how each was built, is D-43.
+
 ## E. Check path failures
 
 One call, pending unless said, S7c, 30 trials a cell. No stop is given except

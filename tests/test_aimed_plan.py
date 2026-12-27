@@ -92,6 +92,38 @@ class Dense(unittest.TestCase):
         self.assertNotEqual(self.specs, plan.dense(2))
 
 
+class Ending(unittest.TestCase):
+    """Run D (D-41): a hold after the release, then a second command or none."""
+
+    CELLS = [("reset", "O15"), ("reset", "O17"), ("kill", "O15"), ("kill", "O17"),
+             ("none", "O15")]
+
+    def test_30_trials_of_each_action_and_outlaw(self):
+        specs = plan.ending(1)
+        got = Counter((s["cell"], s["outlaw"]) for s in specs)
+        self.assertEqual(got, {cell: 30 for cell in self.CELLS})
+        self.assertEqual(len(specs), 150)
+
+    def test_the_hold_is_started_200_to_1500_ms_after_the_release(self):
+        specs = plan.ending(1)
+        self.assertEqual({(s["kind"], s["level"], s["role"], s["reference"]) for s in specs},
+                         {("ending", "hold", "check", "release")})
+        aims = [s["aim_ms"] for s in specs]
+        self.assertTrue(all(200 <= a <= 1500 and a == int(a) for a in aims))
+        self.assertLess(min(aims), 350)
+        self.assertGreater(max(aims), 1350)
+
+    def test_the_order_and_the_times_come_from_the_seed(self):
+        self.assertEqual(plan.ending(7), plan.ending(7))
+        self.assertNotEqual(plan.ending(7), plan.ending(8))
+
+    def test_the_pilot_has_two_trials_of_the_long_cell_and_the_rest_share_50(self):
+        specs = plan.pilot("ending", 1)
+        got = Counter((s["cell"], s["outlaw"]) for s in specs)
+        self.assertEqual(got, {**{cell: 12 for cell in self.CELLS[:4]}, ("none", "O15"): 2})
+        self.assertEqual(len(specs), plan.PILOT_TRIALS)
+
+
 class Pilot(unittest.TestCase):
     def test_50_trials_over_every_cell_after_the_check(self):
         for kind, full in (("sweep", plan.sweep), ("gate", plan.gate),

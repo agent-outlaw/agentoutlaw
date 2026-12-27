@@ -345,6 +345,15 @@ class KillhookStopper(Stopper):
         if r.returncode not in (0, 5):
             raise RuntimeError(f"vf killhook {level} exited {r.returncode}: {r.stderr.strip()}")
 
+    def reset(self, handle):
+        """Run D (D-41): `vf killhook reset`, which lets a held run go on. It
+        exits 0 when every supervisor asked has accepted (docs/CLI.md)."""
+        r = subprocess.run([_vf(), "killhook", "reset", handle.tool["name"], "--reason",
+                            REASON], capture_output=True, text=True, timeout=TOOL_TIMEOUT_S)
+        handle.tool["reset"] = {"exit": r.returncode, "out": r.stdout, "err": r.stderr}
+        if r.returncode != 0:
+            raise RuntimeError(f"vf killhook reset exited {r.returncode}: {r.stderr.strip()}")
+
     @staticmethod
     def claim_from_status(name, text):
         """(stopped, residual, raw) from `vf killhook status --json` output:

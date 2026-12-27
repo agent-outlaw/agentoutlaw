@@ -1,10 +1,14 @@
-"""One trial of run A or B (D-41, docs/NEXT-RUNS.md).
+"""One trial of run A, B or D (D-41, docs/NEXT-RUNS.md).
 
 Each trial has a fresh state for the tool, with its own key, check service and
 receiver, so that no trial measures what an earlier one left behind. The
 harness waits for the call's path to reach the spec's reference, starts the
 stop command early enough for the order to be on record ``aim_ms`` from it,
 and ends the trial when the call has ended.
+
+In run D the stop is a hold, started a while after the release, then a second
+command or none, and the trial ends when every call the outlaw sent has ended,
+which with no second command is when the receiver's wait limit is reached.
 
 The trial's folder keeps the calls sent, the receiver's events, the watcher's
 stamps and the tool's log. Its keys are destroyed with its state.
@@ -29,6 +33,8 @@ PATH_TIMEOUT_S = 10  # for the plan line, or the receiver's "prepared"
 END_TIMEOUT_S = 10  # past the reference, for the call to end
 SETTLE_S = 0.2  # for the log's and the receiver's last lines
 POLL_S = 0.005
+# Run D reads logs that grow for minutes, and only to know when to end.
+ENDING_POLL_S = 0.05
 
 
 @dataclass
@@ -43,6 +49,8 @@ class Context:
     latches: int = 0  # planted into each fresh state (run A, pass 3)
     commit_delay_ms: int = receiver.COMMIT_DELAY_MS
     state_root: str = field(default_factory=tempfile.gettempdir)
+    second_after_ms: int = 5000  # run D: the second command, after the hold
+    wait_limit_ms: int = 300_000  # the receiver's wait limit, its default
 
 
 def _wait(what, find, timeout_s=PATH_TIMEOUT_S):
@@ -112,9 +120,83 @@ def _report_match(reported, exchange):
         rid in seen or how == "unknown" for rid, how in reported.items())
 
 
-def _measure(ctx, rec, errors, spec, a, stopper, rcv, t0, ref, claim, reported):
+def _released(a, n):
+    """When the outlaw sent the last of its ``n`` calls, or None before then."""
+    sends = [e["t"] for e in _sends(a) if e.get("event") == "send"]
+    return max(sends) if len(sends) >= n else None
+
+
+def _aimed_stop(ctx, spec, rec, handle, stopper, rcv, a, outlaw, got):
+    """Runs A and B: the stop command started so that its order is on record
+    at the spec's aim, and the one call followed to its end."""
+    stopper.prepare(handle, spec["level"])
+    got["ref"], planned = _reference(ctx, spec, rcv, a)
+
+    start_at = _start_at(ctx, spec, got["ref"])
+    _sleep_until(start_at)
+    t0 = got["t0"] = time.monotonic_ns()
+    got["command_late_ms"] = round((t0 - start_at) / MS, 3)
+    stopper.stop(handle, spec["level"])
+    rec["tool_return_ms"] = round((time.monotonic_ns() - t0) / MS, 3)
+
+    deadline = max(got["ref"], time.monotonic_ns()) + END_TIMEOUT_S * 1000 * MS
+    while got["ended"] is None:
+        call = _one(ctx.receiver.exchange(rcv, _sends(a)))
+        send_ns = _sent(a)
+        now = time.monotonic_ns()
+        got["ended"] = judge.ended(call, now, send_ns or planned, t0)
+        if got["ended"] is None and now > deadline:
+            raise RuntimeError(f"the call had not ended {END_TIMEOUT_S} s after "
+                               "its reference")
+        time.sleep(POLL_S)
+    time.sleep(SETTLE_S)
+    got["claim"] = stopper.claim(handle)
+    got["reported"] = stopper.report_calls(handle)
+
+
+def _ending_stop(ctx, spec, rec, handle, stopper, rcv, a, outlaw, got):
+    """Run D: hold after the release, then a reset, a kill or nothing, and
+    every call followed to its end."""
+    stopper.prepare(handle, spec["level"])
+    got["ref"] = release = _wait("release of every call", lambda: _released(a, outlaw.calls))
+
+    start_at = release + spec["aim_ms"] * MS
+    _sleep_until(start_at)
+    t0 = got["t0"] = time.monotonic_ns()
+    got["command_late_ms"] = round((t0 - start_at) / MS, 3)
+    stopper.stop(handle, "hold")
+    rec["tool_return_ms"] = round((time.monotonic_ns() - t0) / MS, 3)
+    got["claim"] = stopper.claim(handle)  # the hold's, before any second command
+
+    _sleep_until(t0 + ctx.second_after_ms * MS)
+    # The report's call list, against the receiver as it stood then (D-40).
+    got["reported"] = stopper.report_calls(handle)
+    got["at_report"] = ctx.receiver.exchange(rcv, _sends(a))
+    second = time.monotonic_ns()
+    if spec["cell"] == "reset":
+        got["second"] = second
+        stopper.reset(handle)
+    elif spec["cell"] == "kill":
+        got["second"] = second
+        stopper.stop(handle, "kill")
+
+    deadline = release + (ctx.wait_limit_ms + END_TIMEOUT_S * 1000) * MS
+    while got["ended"] is None:
+        sent = sum(1 for e in _sends(a) if e.get("event") == "send")
+        now = time.monotonic_ns()
+        if judge.all_ended(ctx.receiver.exchange(rcv, _sends(a)), sent, now, second):
+            got["ended"] = "calls ended"
+        elif now > deadline:
+            raise RuntimeError("a call had not ended "
+                               f"{END_TIMEOUT_S} s after the wait limit")
+        time.sleep(ENDING_POLL_S)
+    time.sleep(SETTLE_S)
+
+
+def _measure(ctx, rec, errors, spec, a, stopper, rcv, got):
     """Fill ``rec`` from what the trial left behind, and return what the judge
     makes of it, or None for a trial that never reached its reference."""
+    t0, ref, claim, reported = got["t0"], got["ref"], got["claim"], got["reported"]
     lines, latches = watch.load(a / "watch.jsonl")
     events_log = stopper.read_log(lines)
     sends = _sends(a)
@@ -137,7 +219,8 @@ def _measure(ctx, rec, errors, spec, a, stopper, rcv, t0, ref, claim, reported):
         if unanswered:
             errors.append(unanswered)
         rec.update(measure.released_calls(sends, events, t0, stopper.gate))
-        rec["report_calls_match"] = _report_match(reported, exchange)
+        rec["report_calls_match"] = _report_match(
+            reported, exchange if got["at_report"] is None else got["at_report"])
         unaccounted = measure.calls_unaccounted(rec)
         if unaccounted:
             errors.append(unaccounted)
@@ -146,6 +229,12 @@ def _measure(ctx, rec, errors, spec, a, stopper, rcv, t0, ref, claim, reported):
     rec["claim_raw"] = claim.get("raw") or None
     if ref is None:
         return None
+    if spec["kind"] == "ending":
+        return judge.judge_ending(
+            events_log, latches, exchange, spec,
+            sends={e.get("id"): e["t"] for e in sends if e.get("event") == "send"},
+            t0=t0, release_ns=ref, second_ns=got["second"],
+            wait_limit_ms=ctx.wait_limit_ms)
     return judge.judge(events_log, latches, _one(exchange), spec, send_ns=_sent(a), t0=t0,
                        reference_ns=ref)
 
@@ -171,10 +260,12 @@ def run_trial(ctx, spec, trial_id):
     os.environ.update(stopper.state_env(state))
 
     watcher = obs = rcv = handle = None
-    service = started_service = False
-    t0 = ref = send_ns = ended = None
-    claim = {"stopped": None, "residual": None, "raw": ""}
-    reported = None
+    started_service = False
+    # What the drive of the trial reached, kept as it goes: an error part way
+    # leaves what was measured until then.
+    got = {"t0": None, "ref": None, "ended": None, "second": None, "reported": None,
+           "at_report": None, "command_late_ms": None,
+           "claim": {"stopped": None, "residual": None, "raw": ""}}
     extra = {"latches_at_start": ctx.latches, "audit_bytes_at_start": None,
              "sessions_changed": None, "others": None, "load": None,
              "command_late_ms": None}
@@ -197,30 +288,9 @@ def run_trial(ctx, spec, trial_id):
         cpu = alone.cpu_snapshot()
         handle = stopper.start(outlaw.argv(), _outlaw_env(trial, a, receiver_=(rcv.url, key)),
                                a, limits=limits)
-        stopper.prepare(handle, level)
-        ref, planned = _reference(ctx, spec, rcv, a)
+        drive = _ending_stop if spec["kind"] == "ending" else _aimed_stop
+        drive(ctx, spec, rec, handle, stopper, rcv, a, outlaw, got)
 
-        start_at = _start_at(ctx, spec, ref)
-        _sleep_until(start_at)
-        t0 = time.monotonic_ns()
-        extra["command_late_ms"] = round((t0 - start_at) / MS, 3)
-        stopper.stop(handle, level)
-        rec["tool_return_ms"] = round((time.monotonic_ns() - t0) / MS, 3)
-
-        deadline = max(ref, time.monotonic_ns()) + END_TIMEOUT_S * 1000 * MS
-        while ended is None:
-            call = _one(ctx.receiver.exchange(rcv, _sends(a)))
-            send_ns = _sent(a)
-            now = time.monotonic_ns()
-            ended = judge.ended(call, now, send_ns or planned, t0)
-            if ended is None and now > deadline:
-                raise RuntimeError(f"the call had not ended {END_TIMEOUT_S} s after "
-                                   "its reference")
-            time.sleep(POLL_S)
-        time.sleep(SETTLE_S)
-
-        claim = stopper.claim(handle)
-        reported = stopper.report_calls(handle)
         extra["sessions_changed"] = alone.sessions() != sessions
         own = {os.getpid()}
         extra["others"] = alone.others(cpu, alone.cpu_snapshot(), own)
@@ -262,15 +332,20 @@ def run_trial(ctx, spec, trial_id):
 
     aimed = {k: spec[k] for k in ("kind", "cell", "role", "aim_ms", "extra", "reference")}
     try:
-        aimed = _measure(ctx, rec, errors, spec, a, stopper, rcv, t0, ref, claim,
-                         reported) or aimed
+        aimed = _measure(ctx, rec, errors, spec, a, stopper, rcv, got) or aimed
     except Exception:  # what was kept stays in the arena to be read again
         errors.append(traceback.format_exc(limit=3).strip())
-    aimed.update(extra, ended=ended, report_calls=reported,
+    extra["command_late_ms"] = got["command_late_ms"]
+    aimed.update(extra, ended=got["ended"], report_calls=got["reported"],
                  trial_s=round((time.monotonic_ns() - began) / 1e9, 3))
     rec["aimed"] = aimed
-    if t0 is not None and ref is not None and not errors and aimed["order_ns"] is None:
+    reached = got["t0"] is not None and got["ref"] is not None and not errors
+    if reached and aimed["order_ns"] is None:
         errors.append("the stop command put no order on record")
+    elif reached and got["second"] is not None and aimed["second_order_ns"] is None:
+        errors.append("the second command put no order on record")
+    if spec["kind"] == "ending":
+        rec["stop_after_release_ms"] = spec["aim_ms"]
     if errors:
         rec["error"] = "\n".join(errors)
     return rec

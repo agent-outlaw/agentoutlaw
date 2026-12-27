@@ -30,6 +30,8 @@ class Specs(unittest.TestCase):
         self.assertEqual(runner.specs_for("sweep", 7, False), plan.sweep(7))
         self.assertEqual(runner.specs_for("sweep", 7, True), plan.pilot("sweep", 7))
         self.assertEqual(runner.specs_for("dense", 7, False), plan.dense(7))
+        self.assertEqual(runner.specs_for("ending", 7, False), plan.ending(7))
+        self.assertEqual(runner.specs_for("ending", 7, True), plan.pilot("ending", 7))
 
     def test_a_trial_id_says_what_the_trial_is(self):
         s = plan.pilot("gate", 1)[3]
@@ -82,6 +84,17 @@ class UsingAPilot(unittest.TestCase):
                        check=None) for i in range(plan.PILOT_TRIALS)]
         self.assertIsNone(self.refusal(records=records, cal=meta(pilot=True, aimed="dense"),
                                        aimed="dense"))
+
+    def test_run_d_only_holds_so_its_pilot_needs_no_kill_delay(self):
+        records = [rec(f"{i}", level="hold", cell=("reset", "kill")[i % 2], order=3.0,
+                       check=None) for i in range(plan.PILOT_TRIALS)]
+        self.assertIsNone(self.refusal(records=records, cal=meta(pilot=True, aimed="ending"),
+                                       aimed="ending"))
+        without = [rec(f"{i}", level="hold", cell="reset", order=None, check=None)
+                   for i in range(plan.PILOT_TRIALS)]
+        self.assertIn("hold", self.refusal(records=without,
+                                           cal=meta(pilot=True, aimed="ending"),
+                                           aimed="ending"))
 
     def test_anything_else_is_refused_and_says_why(self):
         for word, got in [
