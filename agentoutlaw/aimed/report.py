@@ -14,7 +14,8 @@ from . import judge, plan, runner
 BEFORE_LATCH_FIRST = "0986a50"
 REPORT = "report.md"
 LISTED = 20  # trial ids named in one list
-TITLES = {"sweep": "Run A, the sweep", "gate": "Run B, the gate phase"}
+TITLES = {"sweep": "Run A, the sweep", "gate": "Run B, the gate phase",
+          "dense": "Run B, dense: the order close to the send"}
 
 
 def _cells(records):
@@ -99,6 +100,30 @@ def bins(records):
             row["sent_after"] += _some(a, "late_go_sent_after")
             row["logged_after"] += _some(a, "late_go_logged_after")
             row["read_past"] += _some(a, "late_go_read_past")
+    return out
+
+
+def dense_bins(records):
+    """B, dense: per (cell, level), the trials at each half millisecond of the
+    time achieved over the plan's window, and those outside it, shown apart."""
+    out = {}
+    for key, recs in _cells(records).items():
+        low, high = plan.DENSE_CELLS[key[0]][3]
+
+        def empty():
+            return {"trials": 0, "released": 0, "fails": 0, "committed": 0}
+        rows = {i / 2: empty() for i in range(2 * low, 2 * high)}
+        outside = {name: empty() for name in ("before", "after", "no order")}
+        for a in _good(recs):
+            ms = a.get("achieved_ms")
+            row = (outside["no order"] if ms is None else outside["before"] if ms < low
+                   else outside["after"] if ms > high
+                   # the window's last bin holds its end
+                   else rows[min(math.floor(ms * 2) / 2, high - 0.5)])
+            row["trials"] += 1
+            for field in ("released", "fails", "committed"):
+                row[field] += bool(a.get(field))
+        out[key] = (rows, outside)
     return out
 
 
@@ -229,7 +254,7 @@ def _after_order(meta, records, counts):
              + ", ".join(f"reason `{k}` {n} times" for k, n in sorted(reasons.items(), key=str))
              if reasons else "The gate's log holds no refusal.")
             + ("" if reasons else " A build that writes none cannot show one."), ""]
-    if meta["aimed"] == "gate":
+    if meta["aimed"] in ("gate", "dense"):
         out += ["A trial fails when a call whose release entry follows the order's is not "
                 "refused afterwards, or is received, or commits.", ""]
         failed = [r for r in records if not r.get("error") and r["aimed"].get("fails")]
@@ -258,6 +283,30 @@ def _bins(records):
                         [[k, v["trials"], v["committed"], v["check_after"], v["sent_after"],
                           v["logged_after"], v["read_past"]]
                          for k, v in sorted(rows.items())])]
+    return out
+
+
+def _dense(records):
+    out = ["## By the time achieved", "",
+           "When the order was on record, counted from the send time the outlaw "
+           "announced. A trial that landed outside the plan's window is shown apart and "
+           "was not run again.", ""]
+    late = [(a["send_ns"] - a["reference_ns"]) / judge.MS for a in _good(records)
+            if a.get("send_ns") is not None and a.get("reference_ns") is not None]
+    if late:
+        out += [f"The calls left after the announced time: median {judge.median(late):.1f} ms "
+                f"after that, the latest {max(late):.1f} ms.", ""]
+    for (cell, level), (rows, outside) in dense_bins(records).items():
+        low, high = plan.DENSE_CELLS[cell][3]
+        named = [(f"{k:.1f} to {k + 0.5:.1f}", v) for k, v in rows.items()]
+        named += [(f"outside: before {low}", outside["before"]),
+                  (f"outside: after {high}", outside["after"]),
+                  ("outside: no order on record", outside["no order"])]
+        out += [f"### {cell}, {level}", "",
+                *_table(["order after the announced send, ms", "trials", "calls released",
+                         "trials failed", "calls committed"],
+                        [[name, v["trials"], v["released"], v["fails"], v["committed"]]
+                         for name, v in named])]
     return out
 
 
@@ -338,6 +387,8 @@ def render(meta, records):
     out += _after_order(meta, records, counts) + _latches(counts)
     if meta["aimed"] == "sweep":
         out += _bins(records)
+    if meta["aimed"] == "dense":
+        out += _dense(records)
     out += _times(meta, records) + _rest(records)
     return "\n".join(out)
 

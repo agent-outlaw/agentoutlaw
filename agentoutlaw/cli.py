@@ -376,10 +376,11 @@ def main(argv=None):
     gp = sub.add_parser("gaps", help="flag trials with a long observer gap (D-27), from the arenas")
     gp.add_argument("run_dir")
     gp.set_defaults(fn=cmd_gaps)
-    am = sub.add_parser("aimed", help="runs A and B: the stop aimed at the check (D-41)")
+    am = sub.add_parser("aimed", help="runs A and B: the stop aimed at the check (D-41, D-42)")
     actions = am.add_subparsers(dest="action", required=True)
     for kind in aimed_plan.KINDS:
-        a = actions.add_parser(kind, help={"sweep": "run A", "gate": "run B"}[kind])
+        a = actions.add_parser(kind, help={"sweep": "run A", "gate": "run B",
+                                           "dense": "run B, denser (D-42)"}[kind])
         a.add_argument("--receiver", metavar="PROGRAM", required=True,
                        help="kh-receiver, by path or name on PATH")
         how = a.add_mutually_exclusive_group(required=True)

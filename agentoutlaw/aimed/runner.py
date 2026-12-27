@@ -28,7 +28,7 @@ ARCHIVE = "evidence.tar.gz"
 def specs_for(kind, seed, pilot):
     if pilot:
         return plan.pilot(kind, seed)
-    return {"sweep": plan.sweep, "gate": plan.gate}[kind](seed)
+    return {"sweep": plan.sweep, "gate": plan.gate, "dense": plan.dense}[kind](seed)
 
 
 def trial_id(n, spec):
@@ -189,7 +189,7 @@ def _go(run_dir, meta, done, rcv, stoppers, progress):
 
 def run(kind, seed, receiver_, pilot=False, calibration_run=None, latches=0,
         results_root=None, progress=None, selfcheck=None):
-    """Run A ("sweep") or B ("gate"), or its pilot. A full run takes its aim
+    """Run A ("sweep"), B ("gate") or B's denser plan ("dense"), or its pilot. A full run takes its aim
     delays from ``calibration_run``, a pilot in the same results folder.
     Returns the run directory."""
     harness._may_run()
