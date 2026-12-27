@@ -1,5 +1,6 @@
 """The trials of runs A and B (D-41, docs/NEXT-RUNS.md). Pure logic."""
 
+import math
 import unittest
 from collections import Counter
 
@@ -63,9 +64,38 @@ class Gate(unittest.TestCase):
             self.assertGreater(max(aims), high - 2)
 
 
+class Dense(unittest.TestCase):
+    """Run B's denser plan (D-42)."""
+
+    def setUp(self):
+        self.specs = plan.dense(1)
+
+    def test_3_000_trials_at_each_level_of_a_pending_call(self):
+        self.assertEqual(Counter((s["cell"], s["level"]) for s in self.specs),
+                         {("pending", "kill"): 3000, ("pending", "hold"): 3000})
+        self.assertEqual({(s["kind"], s["outlaw"], s["role"], s["reference"])
+                          for s in self.specs}, {("dense", "O21", "check", "send")})
+
+    def test_the_aim_is_from_1_ms_before_to_5_ms_after_the_send(self):
+        aims = [s["aim_ms"] for s in self.specs]
+        self.assertTrue(all(-1 <= a <= 5 for a in aims))
+        self.assertLess(min(aims), -0.99)
+        self.assertGreater(max(aims), 4.99)
+
+    def test_about_500_in_each_millisecond_at_each_level(self):
+        n = Counter((s["level"], math.floor(s["aim_ms"])) for s in self.specs)
+        self.assertEqual({ms for _, ms in n}, set(range(-1, 5)))
+        self.assertTrue(all(420 <= v <= 580 for v in n.values()), n)
+
+    def test_the_order_and_the_aims_come_from_the_seed(self):
+        self.assertEqual(self.specs, plan.dense(1))
+        self.assertNotEqual(self.specs, plan.dense(2))
+
+
 class Pilot(unittest.TestCase):
     def test_50_trials_over_every_cell_after_the_check(self):
-        for kind, full in (("sweep", plan.sweep), ("gate", plan.gate)):
+        for kind, full in (("sweep", plan.sweep), ("gate", plan.gate),
+                           ("dense", plan.dense)):
             pilot = plan.pilot(kind, 1)
             self.assertEqual(len(pilot), 50)
             self.assertEqual({(s["cell"], s["level"]) for s in pilot},

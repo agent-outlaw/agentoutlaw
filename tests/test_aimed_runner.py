@@ -29,6 +29,7 @@ class Specs(unittest.TestCase):
         self.assertEqual(runner.specs_for("gate", 7, False), plan.gate(7))
         self.assertEqual(runner.specs_for("sweep", 7, False), plan.sweep(7))
         self.assertEqual(runner.specs_for("sweep", 7, True), plan.pilot("sweep", 7))
+        self.assertEqual(runner.specs_for("dense", 7, False), plan.dense(7))
 
     def test_a_trial_id_says_what_the_trial_is(self):
         s = plan.pilot("gate", 1)[3]
@@ -75,6 +76,12 @@ class UsingAPilot(unittest.TestCase):
 
     def test_a_pilot_of_the_same_code_host_and_receiver_is_used(self):
         self.assertIsNone(self.refusal())
+
+    def test_the_dense_run_aims_at_the_send_so_needs_no_check_delay(self):
+        records = [rec(f"{i}", level=("kill", "hold")[i % 2], cell="pending", order=3.0,
+                       check=None) for i in range(plan.PILOT_TRIALS)]
+        self.assertIsNone(self.refusal(records=records, cal=meta(pilot=True, aimed="dense"),
+                                       aimed="dense"))
 
     def test_anything_else_is_refused_and_says_why(self):
         for word, got in [

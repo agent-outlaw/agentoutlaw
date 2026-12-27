@@ -170,6 +170,57 @@ class Text(unittest.TestCase):
         self.assertIn("0.5 ms", text)
 
 
+class Dense(unittest.TestCase):
+    """Run B's denser plan (D-42): by the half millisecond of the time
+    achieved, with what fell outside the window shown apart."""
+
+    def records(self):
+        at = lambda n, ms, level="hold", **a: rec(n, level=level, achieved_ms=ms, **a)
+        return [at(0, -1.0), at(1, -0.01, fails=True, released_after_order=True),
+                at(2, 0.0), at(3, 0.49, released=False, committed=False),
+                at(4, 5.0), at(5, 5.2), at(6, -1.3), at(7, None, committed=False),
+                at(8, 2.0, error="boom"), at(9, 2.6, level="kill")]
+
+    def test_the_trials_are_binned_by_half_a_millisecond(self):
+        rows, outside = report.dense_bins(self.records())[("pending", "hold")]
+        self.assertEqual(len(rows), 12)  # every half millisecond, filled or not
+        self.assertEqual((rows[-1.0]["trials"], rows[-0.5]["trials"], rows[-0.5]["fails"]),
+                         (1, 1, 1))
+        self.assertEqual((rows[0.0]["trials"], rows[0.0]["released"], rows[0.0]["committed"]),
+                         (2, 1, 1))
+        self.assertEqual(rows[4.5]["trials"], 1)  # 5 ms is inside the window
+        self.assertEqual(rows[2.0]["trials"], 0)  # a trial with an error is in no bin
+        self.assertEqual((outside["before"]["trials"], outside["after"]["trials"],
+                          outside["no order"]["trials"]), (1, 1, 1))
+
+    def test_the_report_shows_the_bins_and_what_fell_outside(self):
+        text = report.render(meta(aimed="dense"), self.records())
+        self.assertTrue(text.startswith("# Run B, dense: the order close to the send"))
+        self.assertIn("## By the time achieved", text)
+        self.assertIn("| -0.5 to 0.0 | 1 | 1 | 1 | 1 |", text)
+        self.assertIn("| outside: before -1 | 1 |", text)
+        self.assertIn("| outside: after 5 | 1 |", text)
+        self.assertIn("| outside: no order on record | 1 |", text)
+
+    def test_run_bs_rule_and_the_failed_trials_are_given(self):
+        text = report.render(meta(aimed="dense"), self.records())
+        self.assertIn("A trial fails when a call whose release entry follows", text)
+        self.assertIn("Failed: `00001-sweep-pending-hold`.", text)
+
+    def test_it_says_how_late_the_calls_left_after_the_announced_time(self):
+        records = [rec(n, achieved_ms=1.0, reference_ns=1_000_000_000,
+                       send_ns=1_000_000_000 + late) for n, late in
+                   enumerate((300_000, 400_000, 6_500_000))]
+        records.append(rec(3, achieved_ms=1.0, reference_ns=1_000_000_000, send_ns=None))
+        text = report.render(meta(aimed="dense"), records)
+        self.assertIn("median 0.4 ms after that, the latest 6.5 ms", text)
+
+    def test_the_other_runs_have_no_such_section(self):
+        for kind in ("sweep", "gate"):
+            self.assertNotIn("## By the time achieved",
+                             report.render(meta(aimed=kind), [rec(0)]))
+
+
 class Writing(unittest.TestCase):
     def test_it_is_written_beside_the_records(self):
         with harness_tmpdir() as d:

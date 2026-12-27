@@ -160,9 +160,11 @@ as measuring the gap as it was; failures there are expected and reported.
 0986a50 writes no `call_refused` entry, so every release after an order fails
 there.
 
-## B, dense: the order close to the send (proposed, D-42)
+## B, dense: the order close to the send (D-42)
 
-**Not built.** A run of its own, after both of B's passes (0986a50, then the
+**Accepted 26 December 2026**, to run on both builds, and built as proposed
+(`agentoutlaw aimed dense`): pending calls only, 3,000 trials at each level,
+questions 1 and 2 below having had no other answer. A run of its own, after both of B's passes (0986a50, then the
 first build with the latch-first and late-release fixes) are recorded. It is
 never summed with them, and it does not change them: they stay on harness
 commit `11d8196` and B's plan.
@@ -210,7 +212,7 @@ there somewhat before that line.
 built test-first. That changes the code digest, so it needs its own selfcheck
 and pilot. No change in VioletFish or kh-receiver.
 
-**Questions for the owner.**
+**The questions that were put to the owner.**
 
 1. Pending calls only, as proposed? Or also final calls, with the order from
    1 ms before to 5 ms after the end of the final hold? That adds a cell at

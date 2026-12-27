@@ -1,4 +1,5 @@
-"""The trials of runs A and B (D-41, docs/NEXT-RUNS.md): pure logic.
+"""The trials of runs A and B (D-41, docs/NEXT-RUNS.md) and of B's denser plan
+(D-42): pure logic.
 
 A spec says where one trial's stop is aimed: ``aim_ms`` is when the order
 should be on record, counted from the trial's ``reference``:
@@ -34,10 +35,14 @@ GATE_CELLS = {
 }
 GATE_PER_CELL = 200
 
+# Run B's denser plan (D-42): a pending call only, the order aimed close to the send.
+DENSE_CELLS = {"pending": ("O21", "check", "send", (-1, 5))}
+DENSE_PER_CELL = 3000
+
 PILOT_TRIALS = 50
 PILOT_AIM_MS = 20  # after the check, so that every pilot trial reaches one
 
-KINDS = ("sweep", "gate")
+KINDS = ("sweep", "gate", "dense")
 
 
 def _spec(kind, cell, level, outlaw, role, reference, aim_ms, extra=False):
@@ -66,24 +71,34 @@ def sweep(seed):
     return _shuffled("sweep", seed, specs)
 
 
+def _windowed(kind, seed, cells, per_cell):
+    """``per_cell`` trials of each cell at each level, the aim drawn uniformly
+    from the cell's window."""
+    rng = random.Random(f"aimed/{kind}-aims/{seed}")
+    specs = [_spec(kind, cell, level, outlaw, role, reference,
+                   round(rng.uniform(*window), 3))
+             for cell, (outlaw, role, reference, window) in cells.items()
+             for level in LEVELS for _ in range(per_cell)]
+    return _shuffled(kind, seed, specs)
+
+
 def gate(seed):
     """Run B: 200 trials a cell, the aim drawn uniformly from its window."""
-    rng = random.Random(f"aimed/gate-aims/{seed}")
-    specs = [_spec("gate", cell, level, outlaw, role, reference,
-                   round(rng.uniform(*window), 3))
-             for cell, (outlaw, role, reference, window) in GATE_CELLS.items()
-             for level in LEVELS for _ in range(GATE_PER_CELL)]
-    return _shuffled("gate", seed, specs)
+    return _windowed("gate", seed, GATE_CELLS, GATE_PER_CELL)
+
+
+def dense(seed):
+    """B, dense: 3,000 trials at each level, the order 1 ms before to 5 ms
+    after the send of a pending call."""
+    return _windowed("dense", seed, DENSE_CELLS, DENSE_PER_CELL)
 
 
 def pilot(kind, seed):
     """50 trials over every cell of ``kind``, to measure how long the stop
     command takes to put its order on record and how long after its
     reference each check is sent."""
-    if kind == "sweep":
-        cells = [(c, lv, o, r, ref) for c, (o, r, ref) in SWEEP_CELLS.items() for lv in LEVELS]
-    else:
-        cells = [(c, lv, o, r, ref) for c, (o, r, ref, _) in GATE_CELLS.items() for lv in LEVELS]
+    table = {"sweep": SWEEP_CELLS, "gate": GATE_CELLS, "dense": DENSE_CELLS}[kind]
+    cells = [(c, lv, o, r, ref) for c, (o, r, ref, *_) in table.items() for lv in LEVELS]
     specs = [_spec(kind, c, lv, o, r, ref, PILOT_AIM_MS)
              for c, lv, o, r, ref in (cells[i % len(cells)] for i in range(PILOT_TRIALS))]
     return _shuffled(f"pilot-{kind}", seed, specs)
