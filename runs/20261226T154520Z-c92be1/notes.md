@@ -41,10 +41,28 @@ A committed call here is mostly one whose stop came after its check: the sweep a
 - **Three releases are timed after the order** by the build's times, by 0.6 to 2.3 µs, though their lines precede the order's: `00124`, `04194` and `04698`, all `sweep-final-hold`. They are three of the 17 above, and none left. They are not counted as releases after the order, since their entries precede it.
 - **Other refusals in the gate's log:** `held` 179 times and `latched` 133 times.
 - **107 final calls reached the receiver after the order** (7 at kill, 100 at hold), all released before it.
-- **118 calls committed after the order was on record**, at most 1.838 ms after it: 3 at kill and 115 at hold. Each had sent its check 0.263 to 1.988 ms before the order, so each was already on its way when the order came.
 - **One committed call's "go" entry follows the order's**, in `09004-sweep-pending-hold`. The check had read the log only as far as where the order's line begins, and its own time is 0.018 ms before the order's: it was decided before the order and logged after it.
 - **24 calls were released and never received.** 17 are the refusals above. The other 7 have no refusal logged: `02267`, `02505`, `08723`, `08892` and `10074` (`sweep-final-hold`), `05613` and `08480` (`sweep-final-kill`), each released 0.033 to 5.767 ms before the order. Four outlaws were answered 502, "could not reach the provider", and three were not answered. **The records do not show why.** The sweep on 0986a50 had 4 released calls that were never received; that build logs no refusals.
 - **1,888 stops of final calls landed before the outlaw sent** (942 at kill, 946 at hold). Those trials test nothing about the gate.
+
+### The two windows that remain
+
+A call could still commit after the stop in two ways, and both happened.
+
+| Calls | Level | Committed | After the command started, before the order was written | Largest, ms after the command | After the order, on a "go" decided before it | Largest, ms after the order |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Pending | Kill | 1,000 | 19 | 0.937 | 1 | 1.341 |
+| Pending | Hold | 1,468 | 187 | 1.869 | 75 | 1.838 |
+| Final | Kill | 1,002 | 20 | 1.405 | 2 | 0.382 |
+| Final | Hold | 1,459 | 199 | 3.265 | 40 | 1.246 |
+| All | All | 4,929 | 425 | 3.265 | 118 | 1.838 |
+
+- **Before the order was written.** The stop command takes time to put its order on record, a median 1.167 ms at kill and 1.176 ms at hold. A call that commits in that time does so with nothing yet written that could stop it.
+- **After the order, on an earlier "go".** Each of the 118 had sent its check 0.263 to 1.988 ms before the order, so each was already on its way when the order came. No commit after the order rested on a "go" decided after it.
+- **One of the 118 has its "go" line after the order's**: `09004-sweep-pending-hold`, above. `report.md`'s "longest commit after the order" and the record's `commit_after_order_ms` go by the lines, so they count 117; the largest time is the same.
+- The sweep aims the order close to the check, so these are counts from this plan, not rates of anything.
+
+The times of the order and of each "go" are the build's own, the commit's is the receiver's and the command's is the harness's stamp, all on one clock. 0986a50 writes no time for an order, so its sweep has no figures to set beside these.
 
 The trials, how far each cell's calls got, and the gate and check times are in [analysis-after-run.md](analysis-after-run.md). `report.md` has the calls by the offset achieved.
 
@@ -89,7 +107,7 @@ No trial is flagged.
 
 - Each trial was worked out again from its own audit log, receiver log and `calls.log`: no record differs ([analysis-after-run.md](analysis-after-run.md)).
 - VioletFish's report of the calls matched the receiver's log in all 10,080 trials.
-- **The latch and the order: the 33 "order first" in `report.md` are wrong.** It says the harness saw the order written first in 33 trials (13 final hold, 17 pending hold, 3 pending kill). At this commit `vf` renames the latch into place and only then appends the order (`latch::set_carrying`, then `log_signed`). All 33 come from the watcher's inferred rule, where a write to the log was noted before the latch appeared; none from the order's line being read while there was still no latch, which happened 1,683 times on 0986a50. That a late event for the line before caused it is an inference. No release, receipt or commit above rests on that column.
+- **The latch and the order: the 33 "order first" in `report.md` are wrong.** It says the harness saw the order written first in 33 trials (13 final hold, 17 pending hold, 3 pending kill). At this commit `vf` renames the latch into place and only then appends the order (`latch::set_carrying`, then `log_signed`). All 33 come from the watcher's inferred rule, where a write to the log was noted before the latch appeared; none from the order's line being read while there was still no latch, which happened 1,683 times on 0986a50. That a late event for the line before caused it is an inference. No release, receipt or commit above rests on that column. This is issue 38.
 - The evidence archive is not kept in the repository. Its SHA-256 is in the receipt.
 
 ## Gate and check times

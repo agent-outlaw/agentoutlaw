@@ -31,7 +31,8 @@ def record(tid, **over):
          "received": False, "committed": False, "ended": "not received",
          "released_after_order": False, "checks_after_order": 0, "late_go_sent_after": 0,
          "late_go_logged_after": 0, "committed_without_go": False, "fails": False,
-         "first_verdict": None, "sessions_changed": False, "others": []}
+         "first_verdict": None, "sessions_changed": False, "others": [],
+         "command_ns": ORDER - 1_200_000}
     a.update(over)
     return {"trial_id": tid, "level": tid.rsplit("-", 1)[1], "error": None,
             "report_calls_match": True, "aimed": a}
@@ -190,6 +191,55 @@ class Gate(unittest.TestCase):
         self.assertIn("2 final calls have their release entry before the order's: 1 committed, "
                       "1 held at its check, 0 aborted at their check.", text)
         self.assertIn("- held: `00003-gate-final-end-hold`", text)
+
+    def commit(self, tid, at, go_at):
+        """A call that committed ``at`` ns, on a "go" the log wrote at ``go_at``."""
+        rec = record(tid, released=True, received=True, committed=True, ended="committed",
+                     first_verdict="go", order_mono_ns=ORDER)
+        self.add(rec, audit=[RELEASE, dict(ORDER_LINE, level=rec["level"]),
+                             {"type": "call_checked", "step": 1, "verdict": 0, "mono_ns": go_at}],
+                 calls=[{"t": SEND, "event": "send"}],
+                 receiver=[{"event": "committed", "monotonic_ns": at}])
+
+    def windows(self):
+        self.with_build_times()
+        return self.section("Commits after the stop")
+
+    def test_a_commit_between_the_command_and_the_order_has_its_count_and_time(self):
+        self.commit("00003-gate-pending-kill", ORDER - 400_000, ORDER - 500_000)
+        self.commit("00004-gate-pending-kill", ORDER - 900_000, ORDER - 950_000)
+        self.assertIn("| pending | kill | 2 | 2 | 0.800 | 0 | — |", self.windows())
+
+    def test_a_commit_before_the_command_is_in_neither_window(self):
+        self.commit("00003-gate-pending-kill", ORDER - 1_300_000, ORDER - 1_400_000)
+        self.assertIn("| pending | kill | 1 | 0 | — | 0 | — |", self.windows())
+
+    def test_a_commit_after_the_order_on_an_earlier_go_has_its_count_and_time(self):
+        self.commit("00003-gate-pending-kill", ORDER + 1_838_000, ORDER - 18_000)
+        text = self.windows()
+        self.assertIn("| pending | kill | 1 | 0 | — | 1 | 1.838 |", text)
+        self.assertIn('Commits after the order on a "go" not logged before it, by the '
+                      "build's times: 0.", text)
+
+    def test_a_commit_after_the_order_on_a_later_go_is_named(self):
+        self.commit("00003-gate-pending-kill", ORDER + 900_000, ORDER + 100_000)
+        text = self.windows()
+        self.assertIn("| pending | kill | 1 | 0 | — | 0 | — |", text)
+        self.assertIn('Commits after the order on a "go" not logged before it, by the '
+                      "build's times: 1 (`00003-gate-pending-kill`).", text)
+
+    def test_the_windows_of_all_cells_are_totalled(self):
+        self.commit("00003-gate-pending-kill", ORDER - 400_000, ORDER - 500_000)
+        self.commit("00004-gate-pending-hold", ORDER + 500_000, ORDER - 500_000)
+        # 00002 of setUp committed 6 ns before the order, under a command
+        # given 1.2 ms before it.
+        self.assertIn("| all | all | 3 | 2 | 1.200 | 1 | 0.500 |", self.windows())
+
+    def test_the_windows_are_not_measured_on_a_build_that_writes_no_time(self):
+        text = self.section("Commits after the stop")
+        self.assertIn("Not measured: this build writes no time of its own for the order, "
+                      "and the harness's stamp of it is late.", text)
+        self.assertNotIn("| cell |", text)
 
     def test_a_flagged_trial_says_what_else_ran(self):
         self.assertIn("- `00002-gate-final-end-kill`: fwupd used 110 ms of CPU.",

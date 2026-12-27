@@ -40,6 +40,20 @@ Every order's time is the build's own (`mono_ns`, D-261).
 
 Committed calls whose release or "go" entry follows the order's: 1 (`09004-sweep-pending-hold`).
 
+## Commits after the stop
+
+Committed calls, by when they committed: after the stop command started and before the order was written, or after the order on a "go" logged before it. Times are the build's own for the order and the "go", the receiver's for the commit and the harness's for the command, all on one clock.
+
+| cell | level | committed | after the command, before the order | largest, ms after the command | after the order, on an earlier "go" | largest, ms after the order |
+| --- | --- | --- | --- | --- | --- | --- |
+| final | kill | 1002 | 20 | 1.405 | 2 | 0.382 |
+| final | hold | 1459 | 199 | 3.265 | 40 | 1.246 |
+| pending | kill | 1000 | 19 | 0.937 | 1 | 1.341 |
+| pending | hold | 1468 | 187 | 1.869 | 75 | 1.838 |
+| all | all | 4929 | 425 | 3.265 | 118 | 1.838 |
+
+Commits after the order on a "go" not logged before it, by the build's times: 0.
+
 ## Flagged trials
 
 None.
