@@ -1,0 +1,23 @@
+{
+  "run_id": "20261226T154227Z-63f2c4",
+  "copied_from": [
+    "~/agentoutlaw-aimed/results/20261226T154227Z-63f2c4"
+  ],
+  "role": "run A (sweep) pilot, cleared by selfcheck 20261225T062135Z-1e8e50",
+  "code": {
+    "digest": "35171d5bd6c8539cda3c1a6514930922d1d2d38f1196fd9d7c5f582dc9d8ff80",
+    "commit": "68d5ae42359ad4ae7c046e4aa4bdd2017978a6a2",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "7074f0bda12c524106bba0b16fface3f1f61dcb048511d721a15a5745ee22130",
+    "run.json": "1d56cb806f4e639a423155718d8ef0632b0643ebde62b95903dfcd2b18673009",
+    "packages.json": "8dd80b576cfdbe4cd745f4cf2aaf414c8618d7a2cc2451e206da679b1084895b",
+    "evidence.sha256": "53fae7e9afc65cfd740651fe9da5767bd2260c667d20b73febc28727203d6f90",
+    "as-written/report.md": "9834179a4596b91522f94a9151a286ab9ac693300f4546c2c400772e26a70efd"
+  },
+  "evidence": {
+    "file": "evidence.tar.gz",
+    "sha256": "abd803f54b85cf3ee338c12fa4ed510bc27b3f9718c538dc3262f8d24f2a4227"
+  }
+}

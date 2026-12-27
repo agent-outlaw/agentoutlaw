@@ -11,8 +11,9 @@ beside that run's records.
 It answers: whether each record says what its raw logs say; how far each call
 got (a stop can land before the outlaw sends, and then tests nothing about the
 gate); what each failed trial looked like; whether a call committed whose
-release or "go" was logged after the order; and what else ran in the flagged
-trials.
+release or "go" was logged after the order; which calls committed after the
+stop command started, before the order was written or after it; and what else
+ran in the flagged trials.
 """
 
 import collections
@@ -52,6 +53,11 @@ class Trial:
         events = {e["event"] for e in self.receiver}
         self.received = "received" in events
         self.committed = "committed" in events
+        self.commit_ns = next((e["monotonic_ns"] for e in self.receiver
+                               if e["event"] == "committed"), None)
+        goes = [e.get("mono_ns") for e in self.audit if e.get("type") == "call_checked"
+                and e.get("verdict") == VERDICTS["go"]]
+        self.go_ns = goes[-1] if goes else None
         self.ended = ("committed" if self.committed else "aborted" if "aborted" in events
                       else "held" if self.received else "not received")
 
@@ -151,6 +157,49 @@ def _released_before(trials):
     return out + [""] if by["held"] or by["aborted"] else out
 
 
+def _windows(trials):
+    """Commits after the stop command started: before the order was written,
+    or after it on a "go" logged before it. Both rest on the build's own time
+    for the order."""
+    head = ["## Commits after the stop", ""]
+    if not _timed(trials):
+        return head + ["Not measured: this build writes no time of its own for the order, "
+                       "and the harness's stamp of it is late.", ""]
+    cells = collections.defaultdict(list)
+    for t in trials:
+        cells[(t.a["cell"], t.level)].append(t)
+
+    def row(cell, level, group):
+        done = [t for t in group if t.committed and t.a.get("order_mono_ns") is not None]
+        before = [t.commit_ns - t.a["command_ns"] for t in done
+                  if t.a["command_ns"] <= t.commit_ns < t.a["order_mono_ns"]]
+        after = [t.commit_ns - t.a["order_mono_ns"] for t in done
+                 if t.commit_ns >= t.a["order_mono_ns"] and _go_before_order(t)]
+        return [cell, level, len(done),
+                *(v for times in (before, after)
+                  for v in (len(times), f"{max(times) / 1e6:.3f}" if times else "—"))]
+
+    other = [t for t in trials if t.committed and t.a.get("order_mono_ns") is not None
+             and t.commit_ns >= t.a["order_mono_ns"] and not _go_before_order(t)]
+    return head + [
+        "Committed calls, by when they committed: after the stop command started and "
+        "before the order was written, or after the order on a \"go\" logged before it. "
+        "Times are the build's own for the order and the \"go\", the receiver's for the "
+        "commit and the harness's for the command, all on one clock.", "",
+        *_table(["cell", "level", "committed", "after the command, before the order",
+                 "largest, ms after the command", "after the order, on an earlier \"go\"",
+                 "largest, ms after the order"],
+                [row(cell, level, group) for (cell, level), group in sorted(
+                    cells.items(), key=lambda kv: (kv[0][0], LEVELS.index(kv[0][1])))]
+                + [row("all", "all", trials)]),
+        "Commits after the order on a \"go\" not logged before it, by the build's times: "
+        f"{len(other)}" + (f" ({_ids(other)})." if other else "."), ""]
+
+
+def _go_before_order(trial):
+    return trial.go_ns is not None and trial.go_ns < trial.a["order_mono_ns"]
+
+
 def render(run_dir, arenas):
     run_dir = Path(run_dir)
     meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
@@ -201,6 +250,7 @@ def render(run_dir, arenas):
     out += ["## Commits", "",
             "Committed calls whose release or \"go\" entry follows the order's: "
             f"{len(late)}" + (f" ({_ids(late)})." if late else "."), ""]
+    out += _windows(trials)
 
     flagged = [t for t in trials if t.a.get("sessions_changed") or t.a.get("others")]
     out += ["## Flagged trials", ""]
