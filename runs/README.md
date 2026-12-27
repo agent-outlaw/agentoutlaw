@@ -70,6 +70,10 @@ fixed build**, VioletFish 6431b23, from the same harness commit and plan, after
 the selfcheck `20261225T062135Z-1e8e50` and aimed with the delays of its pilot,
 `20261225T064448Z-0ec308`. Its `notes.md` compares it with the pass on
 0986a50.
+[`20261226T154520Z-c92be1`](20261226T154520Z-c92be1/report.md) is **run A on
+the fixed build**, VioletFish 6431b23, from the same harness commit and plan,
+aimed with the delays of its pilot, `20261226T154227Z-63f2c4`. Its `notes.md`
+compares it with the sweep on 0986a50.
 
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today, or are the
