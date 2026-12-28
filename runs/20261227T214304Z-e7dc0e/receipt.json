@@ -1,0 +1,17 @@
+{
+  "run_id": "20261227T214304Z-e7dc0e",
+  "copied_from": [
+    "~/agentoutlaw-dense-6431b23/results/20261227T214304Z-e7dc0e"
+  ],
+  "role": "selfcheck",
+  "code": {
+    "digest": "ef9a695b564c930afbf116f3d4f90a30f58a30c126cd69fa85816faf97040bdf",
+    "commit": "77fefbadeafdd7ad3c5872169c4392cd75e345d7",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "7b456a58ced300ac0a59aad576f9accc8b924bfb1f19e1bcc3f4d9532fa1273c",
+    "run.json": "9656f6a7c78f49185fd092dac8b14cf13049f3a2174de998e3d7ac72a9b7446f",
+    "packages.json": "adb665b65bf5beb5f38ce7fd3239663714914856ad64c2a2c984d69e01f025ee"
+  }
+}

@@ -13,7 +13,7 @@ in several roots must have the same raw records in each. The
 receipt holds the SHA-256 of every file kept, where the run was copied from,
 and which commit's code it ran. Then it writes the report with today's report
 code and regenerates the index. `report` and `index` only regenerate.
-A run A or B (D-41) has its own report, report.md alone. Its evidence
+A run of D-41 or D-42 (`agentoutlaw aimed`) has its own report, report.md alone. Its evidence
 archive is not kept here: evidence.sha256 is, and the receipt names that
 digest.
 
@@ -118,7 +118,8 @@ def code_label(repo, meta, commits):
 
 # --- the role a run played ---------------------------------------------------
 
-AIMED_RUNS = {"sweep": "run A (sweep)", "gate": "run B (gate)"}
+AIMED_RUNS = {"sweep": "run A (sweep)", "gate": "run B (gate)",
+              "dense": "run B, dense", "ending": "run D (ending a hold)"}
 
 
 def role(meta, selfchecks, development=False):

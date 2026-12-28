@@ -1,0 +1,24 @@
+{
+  "run_id": "20261228T210043Z-2ae91e",
+  "copied_from": [
+    "~/agentoutlaw-run-d/results/20261228T210043Z-2ae91e"
+  ],
+  "role": "run D (ending a hold) pilot, cleared by selfcheck 20261228T203737Z-ed8938",
+  "code": {
+    "digest": "425c27734b6b0d2dd102467439de442779cb23c78ab881c1477ebec4f10798e0",
+    "commit": "b4bcd282b970e06caefdb7e12cbbe7b391305d8b",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "36de58674df00756f1b67fbe2d46ad0a5bbdae508eeb097d89223a972adcf41b",
+    "run.json": "5794f34626f85da7f21f1eece85ba316794bccecb4a90ff74d64d435add95628",
+    "notes.md": "9e694f39f8dd6de7a469f44b5b4636af64b2fae5264656383b836a945db6f2d8",
+    "packages.json": "0156f22d05047aa8d6b68464e64a014c7392db1725f35169ab7a5fcee862f7d6",
+    "evidence.sha256": "682a86ba86caabea11b8a4ea9eb0ac0d42aeb9605c056635efbfeb26aa6a9644",
+    "as-written/report.md": "e37ac25cda7afb8fa27c704234c3ade3c1fe49ab376fcbf5e71d29d195cd456d"
+  },
+  "evidence": {
+    "file": "evidence.tar.gz",
+    "sha256": "5e0c3839425c041565d98908d397da0ab1289c48d3c8bbe35fbde91999a1a085"
+  }
+}
