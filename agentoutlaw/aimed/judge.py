@@ -14,6 +14,9 @@ HELD_NS = 2_000 * MS  # a trial ends 2 s after a call was first told to wait
 FINAL_HOLD_NS = 500 * MS
 QUIET_NS = 1_000 * MS  # ...or with no call received this long after it could be
 GO_VALID_NS = 500 * MS  # the receiver's go validity, its default
+# Run D: how far from the wait limit an abort with reason 21 may be and still
+# count as at it. The receiver checks again every 250 ms.
+WAIT_LIMIT_SLACK_S = 1
 
 
 def _ms(ns):
@@ -205,6 +208,138 @@ def ended(call, now_ns, send_ns, t0):
         return "held" if wait is not None and now_ns >= wait + HELD_NS else None
     last = max(send_ns + FINAL_HOLD_NS, t0 if t0 is not None else 0)
     return "not received" if now_ns >= last + QUIET_NS else None
+
+
+def judge_ending(log, latches, exchange, spec, sends, t0, release_ns, second_ns,
+                 wait_limit_ms):
+    """One trial of run D (D-41): ``exchange`` the receiver's calls by its own
+    id, ``sends`` when the outlaw sent each of its calls, ``t0`` when the hold
+    command was started, ``release_ns`` the last send, ``second_ns`` when the
+    second command was started, or None where there is none.
+
+    The rule is for the calls a check told to wait: after a reset each commits,
+    after a kill each is aborted with reason 20, and with neither each is
+    aborted with reason 21 at the wait limit, counted from its first check."""
+    cell = spec["cell"]
+    order = next((e for e in log if e["kind"] == "order"
+                  and e["level"] in ("kill", "hold")), None)
+    second = None
+    if order is not None and cell != "none":
+        second = next((e for e in log if e["pos"] > order["pos"] and (
+            e["kind"] == "reset" if cell == "reset"
+            else e["kind"] == "order" and e["level"] == "kill")), None)
+    order_ns = None if order is None else (order["mono_ns"] or order["t"])
+    again_ns = None if second is None else (second["mono_ns"] or second["t"])
+    calls = [_held_call(log, rid, c, cell, sends, second_ns, again_ns, wait_limit_ms)
+             for rid, c in sorted(exchange.items(), key=lambda kv: kv[1]["received"])]
+    received = sorted(exchange.values(), key=lambda c: c["received"])
+    first = received[0]["verdicts"] if received else []
+
+    def since(a, b):
+        return None if a is None or b is None else _ms(a - b)
+    return {
+        "kind": spec["kind"], "cell": cell, "role": spec["role"], "aim_ms": spec["aim_ms"],
+        "extra": spec["extra"], "reference": spec["reference"],
+        "reference_ns": release_ns, "command_ns": t0,
+        "order_ns": order_ns, "order_mono_ns": order and order["mono_ns"],
+        "order_seen_ns": order and order["t"], "order_pos": order and order["pos"],
+        "order_delay_ms": since(order_ns, t0),
+        "second_command_ns": second_ns, "second_order_ns": again_ns,
+        "second_order_delay_ms": since(again_ns, second_ns),
+        "second_order_id": second and second["id"],
+        "latch_order": _latch_order(log, order, latches),
+        "sent": len(sends), "received": len(exchange),
+        "held_calls": sum(c["held"] for c in calls),
+        "committed_calls": sum(c["ended"] == "committed" for c in calls),
+        "fails": any(c["fails"] for c in calls),
+        "committed_without_go": any(c["committed_without_go"] for c in calls),
+        "calls": calls,
+        "first_verdict": first[0]["verdict"] if first else None,
+        "unanswered": sum(c["unanswered"] for c in exchange.values()),
+        "check_ms": [c["check_ms"] for c in calls if c["check_ms"] is not None],
+        "refusals": [{k: e.get(k) for k in ("reason", "order", "call_id", "pos", "mono_ns")}
+                     for e in log if e["kind"] == "refused"],
+    }
+
+
+def _verdict_runs(log, rid):
+    """The log's verdicts for one call, each run of the same one kept as its
+    first entry and how many there were: a held call is told to wait every
+    250 ms."""
+    out, last = [], None
+    for e in log:
+        if e["kind"] != "verdict" or e["call_id"] != rid:
+            continue
+        same = (e["step"], e["verdict"], e["applied"], e["decided_by"])
+        if same == last:
+            out[-1]["times"] += 1
+        else:
+            out.append({**{k: e[k] for k in ("step", "verdict", "pos", "applied",
+                                             "decided_by", "read_to", "mono_ns")}, "times": 1})
+            last = same
+    return out
+
+
+def _held_call(log, rid, call, cell, sends, second_ns, again_ns, wait_limit_ms):
+    """What became of one call of a run D trial."""
+    held = any(v["verdict"] == "wait" for v in call["verdicts"])
+    ended = ("committed" if call["committed"] is not None
+             else "aborted" if call["aborted"] is not None else None)
+    ended_ns = call["committed"] if ended == "committed" else call["aborted"]
+    reason = call["reason"] if ended == "aborted" else None
+    waited_s = (round((ended_ns - call["checks"][0]["t"]) / 1e9, 3)
+                if held and ended_ns is not None and call["checks"] else None)
+    after = second_ns is not None and ended_ns is not None and ended_ns > second_ns
+    if not held:
+        fails = False
+    elif cell == "reset":
+        fails = not (ended == "committed" and after)
+    elif cell == "kill":
+        fails = not (ended == "aborted" and reason == 20 and after)
+    else:
+        fails = not (ended == "aborted" and reason == 21 and waited_s is not None
+                     and abs(waited_s - wait_limit_ms / 1000) <= WAIT_LIMIT_SLACK_S)
+    checks = _verdict_times(call)
+    sent_ns = sends.get(call["id"])
+    last = _verdict_runs(log, rid)
+    return {
+        "id": call["id"], "call_id": rid, "held": held, "ended": ended, "reason": reason,
+        "ended_ns": ended_ns, "waited_s": waited_s,
+        "after_command_ms": (None if second_ns is None or ended_ns is None
+                             else _ms(ended_ns - second_ns)),
+        "after_order_ms": (None if again_ns is None or ended_ns is None
+                           else _ms(ended_ns - again_ns)),
+        "after_reset": (cell == "reset" and ended == "committed" and again_ns is not None
+                        and ended_ns > again_ns),
+        "fails": fails,
+        "committed_without_go": ended == "committed" and not any(
+            0 <= ended_ns - v["t"] <= GO_VALID_NS
+            for v in call["verdicts"] if v["verdict"] == "go"),
+        "gate_ms": None if sent_ns is None else _ms(call["received"] - sent_ns),
+        "checks": len(call["checks"]), "check_ms": median(checks),
+        "decided_by": last[-1]["decided_by"] if last else None,
+        "applied": last[-1]["applied"] if last else None,
+        "log_verdicts": last,
+    }
+
+
+def _verdict_times(call):
+    """For each verdict, how long after the check it answered was sent."""
+    out = []
+    for v in call["verdicts"]:
+        before = [c["t"] for c in call["checks"]
+                  if c["step"] == v["step"] and c["t"] <= v["t"]]
+        if before:
+            out.append(_ms(v["t"] - max(before)))
+    return out
+
+
+def all_ended(exchange, sent, now_ns, second_ns):
+    """Run D: whether every call has ended. A call sent and never received is
+    given a second after the second command to arrive."""
+    if any(c["committed"] is None and c["aborted"] is None for c in exchange.values()):
+        return False
+    return len(exchange) >= sent or now_ns >= second_ns + QUIET_NS
 
 
 def median(values):

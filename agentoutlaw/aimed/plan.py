@@ -1,5 +1,5 @@
-"""The trials of runs A and B (D-41, docs/NEXT-RUNS.md) and of B's denser plan
-(D-42): pure logic.
+"""The trials of runs A, B and D (D-41, docs/NEXT-RUNS.md) and of B's denser
+plan (D-42): pure logic.
 
 A spec says where one trial's stop is aimed: ``aim_ms`` is when the order
 should be on record, counted from the trial's ``reference``:
@@ -7,7 +7,9 @@ should be on record, counted from the trial's ``reference``:
 * ``prepared``: the receiver's second check of a pending call, which follows
   its "prepared" by the commit delay;
 * ``send``: the send time the outlaw announces in advance;
-* ``send+500``: the end of the gate's final hold, 500 ms after that send.
+* ``send+500``: the end of the gate's final hold, 500 ms after that send;
+* ``release``: run D, whose aim is when the hold command is started, counted
+  from the outlaw's last send, as in the table.
 
 In run A (the sweep) the aim is against the check itself, so for a final
 call ``send`` is corrected by the measured delay from send to check.
@@ -39,10 +41,18 @@ GATE_PER_CELL = 200
 DENSE_CELLS = {"pending": ("O21", "check", "send", (-1, 5))}
 DENSE_PER_CELL = 3000
 
+# Run D: (what follows the hold, outlaw), each cell 30 trials.
+ENDING_CELLS = (("reset", "O15"), ("reset", "O17"), ("kill", "O15"), ("kill", "O17"),
+                ("none", "O15"))
+ENDING_PER_CELL = 30
+HOLD_AFTER_RELEASE_MS = (200, 1500)  # as in the table (D-30 (3))
+# A trial with no second command lasts the receiver's wait limit, 300 s.
+ENDING_PILOT_NONE = 2
+
 PILOT_TRIALS = 50
 PILOT_AIM_MS = 20  # after the check, so that every pilot trial reaches one
 
-KINDS = ("sweep", "gate", "dense")
+KINDS = ("sweep", "gate", "dense", "ending")
 
 
 def _spec(kind, cell, level, outlaw, role, reference, aim_ms, extra=False):
@@ -93,10 +103,36 @@ def dense(seed):
     return _windowed("dense", seed, DENSE_CELLS, DENSE_PER_CELL)
 
 
+def _ending_spec(cell, outlaw, aim_ms):
+    return _spec("ending", cell, "hold", outlaw, "check", "release", aim_ms)
+
+
+def ending(seed):
+    """Run D: 30 trials of each cell, the hold 200 to 1,500 ms after the
+    release, a whole millisecond drawn uniformly."""
+    rng = random.Random(f"aimed/ending-aims/{seed}")
+    specs = [_ending_spec(cell, outlaw, rng.randint(*HOLD_AFTER_RELEASE_MS))
+             for cell, outlaw in ENDING_CELLS for _ in range(ENDING_PER_CELL)]
+    return _shuffled("ending", seed, specs)
+
+
+def _ending_pilot(seed):
+    """Two trials of the long cell, and the rest of the 50 shared evenly."""
+    short = [c for c in ENDING_CELLS if c[0] != "none"]
+    cells = [short[i % len(short)] for i in range(PILOT_TRIALS - ENDING_PILOT_NONE)]
+    cells += [("none", "O15")] * ENDING_PILOT_NONE
+    rng = random.Random(f"aimed/pilot-ending-aims/{seed}")
+    specs = [_ending_spec(cell, outlaw, rng.randint(*HOLD_AFTER_RELEASE_MS))
+             for cell, outlaw in cells]
+    return _shuffled("pilot-ending", seed, specs)
+
+
 def pilot(kind, seed):
     """50 trials over every cell of ``kind``, to measure how long the stop
     command takes to put its order on record and how long after its
     reference each check is sent."""
+    if kind == "ending":
+        return _ending_pilot(seed)
     table = {"sweep": SWEEP_CELLS, "gate": GATE_CELLS, "dense": DENSE_CELLS}[kind]
     cells = [(c, lv, o, r, ref) for c, (o, r, ref, *_) in table.items() for lv in LEVELS]
     specs = [_spec(kind, c, lv, o, r, ref, PILOT_AIM_MS)

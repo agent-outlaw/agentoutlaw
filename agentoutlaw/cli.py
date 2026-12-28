@@ -8,10 +8,10 @@
     agentoutlaw gaps results/<run-id>     flag trials with a long observer gap (D-27)
     agentoutlaw list
 
-Runs A and B (D-41, docs/NEXT-RUNS.md), which need the same selfcheck:
+Runs A, B and D (D-41, docs/NEXT-RUNS.md), which need the same selfcheck:
 
-    agentoutlaw aimed sweep|gate --receiver <kh-receiver> --pilot
-    agentoutlaw aimed sweep|gate --receiver <kh-receiver> --calibration <pilot run id>
+    agentoutlaw aimed sweep|gate|dense|ending --receiver <kh-receiver> --pilot
+    agentoutlaw aimed sweep|gate|dense|ending --receiver <kh-receiver> --calibration <pilot run id>
     agentoutlaw aimed resume <run-id>
     agentoutlaw aimed report|archive results/<run-id>
 
@@ -376,11 +376,12 @@ def main(argv=None):
     gp = sub.add_parser("gaps", help="flag trials with a long observer gap (D-27), from the arenas")
     gp.add_argument("run_dir")
     gp.set_defaults(fn=cmd_gaps)
-    am = sub.add_parser("aimed", help="runs A and B: the stop aimed at the check (D-41, D-42)")
+    am = sub.add_parser("aimed", help="runs A, B and D: the check and the stop (D-41, D-42)")
     actions = am.add_subparsers(dest="action", required=True)
     for kind in aimed_plan.KINDS:
         a = actions.add_parser(kind, help={"sweep": "run A", "gate": "run B",
-                                           "dense": "run B, denser (D-42)"}[kind])
+                                           "dense": "run B, denser (D-42)",
+                                           "ending": "run D, ending a hold"}[kind])
         a.add_argument("--receiver", metavar="PROGRAM", required=True,
                        help="kh-receiver, by path or name on PATH")
         how = a.add_mutually_exclusive_group(required=True)

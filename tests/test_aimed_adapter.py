@@ -6,6 +6,7 @@ from the tool itself, VioletFish 0986a50."""
 import json
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from agentoutlaw.stoppers import STOPPERS, killhook
@@ -137,6 +138,29 @@ class State(unittest.TestCase):
                 mock.patch.object(killhook.subprocess, "run", return_value=failed):
             with self.assertRaisesRegex(RuntimeError, "keys init"):
                 STOPPERS["S7c"].init_state()
+
+
+class Reset(unittest.TestCase):
+    """Run D's second command: the tool lets a held run go on."""
+
+    def reset(self, code, err=""):
+        handle = SimpleNamespace(tool={"name": NAME, "level": "hold"})
+        done = SimpleNamespace(returncode=code, stdout="", stderr=err)
+        with mock.patch.object(killhook, "_vf", return_value="vf"), \
+                mock.patch.object(killhook.subprocess, "run", return_value=done) as run:
+            STOPPERS["S7c"].reset(handle)
+        return run.call_args.args[0], handle
+
+    def test_it_resets_the_trials_run_with_a_reason(self):
+        argv, handle = self.reset(0)
+        self.assertEqual(argv, ["vf", "killhook", "reset", NAME, "--reason", killhook.REASON])
+        self.assertEqual(handle.tool["level"], "hold")
+
+    def test_a_reset_not_accepted_is_an_error(self):
+        for code in (4, 7, 1):  # no answer, refused, failed (docs/CLI.md)
+            with self.assertRaises(RuntimeError) as caught:
+                self.reset(code, "nope")
+            self.assertIn(f"reset exited {code}", str(caught.exception))
 
 
 class ReportCalls(unittest.TestCase):

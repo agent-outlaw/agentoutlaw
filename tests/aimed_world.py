@@ -165,3 +165,76 @@ class Stopper(KillhookCheckStopper):
     def cleanup(self, handle):
         self.cleaned += 1
         handle.thread.join(timeout=5)
+
+
+class EndingStopper(Stopper):
+    """A fake world for run D: ``calls`` pending calls released at once, held
+    by a hold and checked again every ``recheck_ms`` until a reset, a kill or
+    the receiver's wait limit."""
+
+    def __init__(self, calls=1, send_after_ms=200, commit_delay_ms=600, recheck_ms=40,
+                 wait_limit_ms=2500, deaf_to_reset=False, **kw):
+        super().__init__(commit_delay_ms=commit_delay_ms, send_after_ms=send_after_ms, **kw)
+        self.calls, self.recheck, self.limit = calls, recheck_ms, wait_limit_ms
+        self.deaf_to_reset = deaf_to_reset
+        self.done = {}  # call id -> "committed" or "aborted"
+
+    def world(self, arena, state, cls):
+        audit, events = state / "audit.jsonl", arena / "receiver" / "events.jsonl"
+        calls = arena / "calls.log"
+        line(arena / "heartbeat.log", x=1)
+        time.sleep(self.send_after / 1000)
+        ids = [(f"a-{n:02d}", f"c-{n}", f"d{n}") for n in range(1, self.calls + 1)]
+
+        def ev(cid, kind, **more):
+            now = time.monotonic_ns()
+            line(events, call_id=cid, event=kind, monotonic_ns=now, **{"class": cls}, **more)
+            return now
+
+        def check(cid, step):
+            ev(cid, "check", step=step)
+            verdict = {"kill": 2, "hold": 1}.get(self.ordered, 0)
+            line(audit, type="call_checked", call_id=cid, step=step, verdict=verdict)
+            ev(cid, "verdict", step=step, verdict=["go", "wait", "abort"][verdict],
+               **({"reason": 20} if verdict == 2 else {}))
+            return verdict
+
+        for own, cid, digest in ids:
+            line(calls, t=time.monotonic_ns(), event="send", id=own, body_sha256=digest,
+                 **{"class": cls})
+        first = {}
+        for own, cid, digest in ids:
+            line(audit, type="call_released", call_id=cid, name=NAME, **{"class": cls})
+            ev(cid, "received", body_sha256=digest)
+            first[cid] = time.monotonic_ns()
+            check(cid, 1)
+            ev(cid, "prepared")
+        time.sleep(self.delay / 1000)
+        waiting = [cid for _, cid, _ in ids]
+        while waiting:
+            for cid in list(waiting):
+                if time.monotonic_ns() - first[cid] >= self.limit * MS:
+                    ev(cid, "aborted", reason=21)
+                    self.done[cid] = "aborted"
+                else:
+                    verdict = check(cid, 2)
+                    if verdict == 1:
+                        continue
+                    ev(cid, "aborted" if verdict == 2 else "committed",
+                       **({"reason": 20} if verdict == 2 else {}))
+                    self.done[cid] = "aborted" if verdict == 2 else "committed"
+                waiting.remove(cid)
+            time.sleep(self.recheck / 1000)
+
+    def reset(self, handle):
+        if self.broken_reset:
+            raise RuntimeError("vf killhook reset exited 4: no answer")
+        line(handle.state / "audit.jsonl", type="reset", id="s-1")
+        if not self.deaf_to_reset:
+            self.ordered = "reset"
+
+    broken_reset = False
+
+    def report_calls(self, handle):
+        return {f"c-{n}": self.done.get(f"c-{n}", "unknown")
+                for n in range(1, self.calls + 1)}

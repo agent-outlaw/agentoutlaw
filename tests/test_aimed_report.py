@@ -221,6 +221,89 @@ class Dense(unittest.TestCase):
                              report.render(meta(aimed=kind), [rec(0)]))
 
 
+class Ending(unittest.TestCase):
+    """Run D (D-41): the held calls, how each ended, and how long after the
+    second command."""
+
+    def one(self, n, cell="reset", outlaw="O15", calls=1, **over):
+        r = record.new()
+        ended = {"reset": "committed", "kill": "aborted", "none": "aborted"}[cell]
+        each = {"held": True, "ended": ended,
+                "reason": {"reset": None, "kill": 20, "none": 21}[cell], "fails": False,
+                "after_reset": cell == "reset", "after_command_ms": None if cell == "none"
+                else 100.0, "waited_s": 300.1 if cell == "none" else 5.5,
+                "committed_without_go": False, "gate_ms": 2.0, "check_ms": 1.0}
+        each.update(over.pop("each", {}))
+        a = {"kind": "ending", "cell": cell, "role": "check", "aim_ms": 700,
+             "sent": calls, "received": calls, "held_calls": calls if each["held"] else 0,
+             "committed_calls": calls if each["ended"] == "committed" else 0,
+             "fails": each["fails"], "committed_without_go": False,
+             "calls": [dict(each) for _ in range(calls)], "order_delay_ms": 11.0,
+             "second_order_delay_ms": None if cell == "none" else 12.0,
+             "order_mono_ns": None, "order_seen_ns": 5, "order_ns": 5, "applied_ns": None,
+             "first_verdict": "go", "unanswered": 0, "check_ms": [1.0], "refusals": [],
+             "sessions_changed": False, "others": [], "trial_s": 9.0}
+        a.update(over)
+        r.update(trial_id=f"{n:05d}-ending-{cell}-hold", level="hold", outlaw=outlaw,
+                 error=None, aimed=a, report_calls_match=True, stopper="X1")
+        return r
+
+    def meta(self, **over):
+        return meta(aimed="ending", second_after_ms=5000, wait_limit_ms=300_000, **over)
+
+    def records(self):
+        return [self.one(0), self.one(1, outlaw="O17", calls=20),
+                self.one(2, "kill"), self.one(3, "none", trial_s=305.0),
+                self.one(4, each={"fails": True, "ended": "aborted", "reason": 21,
+                                  "after_reset": False}),
+                self.one(5, each={"held": False})]
+
+    def test_each_cell_and_outlaw_is_counted_apart(self):
+        got = report.ending_counts(self.records())
+        self.assertEqual(list(got), [("reset", "O15"), ("reset", "O17"), ("kill", "O15"),
+                                     ("none", "O15")])
+        one = got[("reset", "O15")]
+        self.assertEqual((one["trials"], one["held_calls"], one["no_held_call"], one["fails"],
+                          one["committed"], one["reason_21"], one["after_reset"]),
+                         (3, 2, 1, 1, 1, 1, 1))
+        burst = got[("reset", "O17")]
+        self.assertEqual((burst["sent"], burst["held_calls"], burst["committed"]),
+                         (20, 20, 20))
+        self.assertEqual(got[("kill", "O15")]["reason_20"], 1)
+
+    def test_the_report_of_run_d(self):
+        text = report.render(self.meta(), self.records())
+        self.assertTrue(text.startswith("# Run D, ending a hold"))
+        self.assertIn("## Held calls", text)
+        self.assertIn("## How the held calls ended", text)
+        self.assertIn("200 to 1,500 ms after the outlaw's last send", text)
+        self.assertIn("5 s after it", text)
+        self.assertNotIn("aimed with the delays", text)
+        self.assertNotIn("## A \"go\" after the stop", text)
+        self.assertIn("Failed: `00004-ending-reset-hold`.", text)
+
+    def test_its_times(self):
+        text = report.render(self.meta(), self.records())
+        self.assertIn("Stop command to order on record, hold: median 11.0 ms.", text)
+        self.assertIn("Second command to its order on record, reset: median 12.0 ms.", text)
+        self.assertIn("reset: median 100.0 ms, the latest 100.0 ms", text)
+        self.assertIn("waited 300.1 to 300.1 s from the first check", text)
+
+    def test_a_pilot_gives_the_full_run_from_each_cells_own_time(self):
+        cells = [("reset", "O15", 8.0), ("reset", "O17", 9.0), ("kill", "O15", 7.0),
+                 ("kill", "O17", 8.0), ("none", "O15", 306.0)]
+        records = [self.one(n, cell, outlaw, trial_s=took)
+                   for n, (cell, outlaw, took) in enumerate(cells)]
+        text = report.render(self.meta(pilot=True, calibration={"run": None, "delays": {
+            "order": {"hold": 10.0}, "check": {}}}), records)
+        # 30 trials at each cell's own median: (8 + 9 + 7 + 8 + 306) x 30 s
+        self.assertIn("A full run of 150 trials, at each cell's median: 2.8 h.", text)
+
+    def test_the_runs_a_and_b_reports_are_unchanged_by_it(self):
+        text = report.render(meta(), [rec(0)])
+        self.assertNotIn("## How the held calls ended", text)
+
+
 class Writing(unittest.TestCase):
     def test_it_is_written_beside_the_records(self):
         with harness_tmpdir() as d:
