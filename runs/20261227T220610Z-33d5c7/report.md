@@ -116,7 +116,7 @@ The calls left after the announced time: median 0.4 ms after that, the latest 0.
 - Order on record to the gate applying it: median 0.438 ms.
 - The harness's stamp after the log's own time for the order: median 0.06 ms, longest 1.64 ms.
 - One trial, with its setup: median 5.0 s, longest 6.0 s.
-- A full run of 6,000 trials at the median: 8.4 h. A held call is watched for 2 s more, which no pilot trial does: with that for each of the 998 trials aimed before its reference, 9.0 h.
+- A full run of 6,000 trials, at the mean time of the pilot's trials of each cell and level: 8.4 h. The pilot held 25 of its 25 hold trials; a full run aims its stops elsewhere, so it holds another share, and takes less where it holds fewer.
 
 ## Also recorded
 

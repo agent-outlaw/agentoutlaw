@@ -83,6 +83,7 @@ def judge(log, latches, call, spec, send_ns, t0, reference_ns):
     applied = None if order is None else _first(log, kind="applied", order=order["id"])
     out["applied_pos"] = applied and applied["pos"]
     out["applied_ns"] = applied and (applied["mono_ns"] or applied["t"])
+    out["applied_by"] = applied and applied.get("applied_by")
     out.update(_gate(log, order, released, call))
     out.update(_late_go(log, order, order_ns, call))
     out.update(_after_command(log, released, call, t0))
@@ -100,13 +101,9 @@ def _latch_order(log, order, latches):
         return "latch first"
     if not seen["latch_after"]:
         return "order first"
-    # A write to the log came before the latch. Positions are the order of the
-    # writes, so where no line read with the order's was written before it, the
-    # order's was written by then.
-    window = seen.get("write_first_window")
-    if window is not None and all(pos >= order["pos"] for pos, other in latches.items()
-                                  if other.get("write_first_window") == window):
-        return "order first"
+    # A latch was there once the line had been read. That a write to the log was
+    # noted before it says nothing: the note may be the late news of a line
+    # already read, so it is not taken for the order's (issue #38).
     return "unknown"
 
 

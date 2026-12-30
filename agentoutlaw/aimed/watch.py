@@ -13,9 +13,10 @@ watcher can read. ``latch_before``: a latch appeared before any write to the
 log not yet read, or before a read that did not yet hold the line, so the
 latch was written first. ``latch_after``: false when there was still no latch
 after the line had been read, so the line was written first.
-``write_first_window``: a write not yet read came before the latch, and the
-lines of that read share the number; where the order's line is the only one
-among them, it was written first. None of these: the two cannot be ordered.
+``write_first_window``: a write noted as not yet read came before the latch,
+and the lines of that read share the number. It is kept as evidence and nothing
+is judged by it, as such a note can be the late news of a line already read
+(issue #38). Where neither of the first two says, the two cannot be ordered.
 
     python watch.py <log> <latch directory> <output>
 """

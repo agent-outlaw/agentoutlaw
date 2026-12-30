@@ -309,7 +309,8 @@ class KillhookStopper(Stopper):
                            cls=e.get("class"), route=e.get("route"),
                            status=e.get("status"))
             elif out["kind"] == "applied":
-                out.update(order=e.get("order"), name=e.get("name"), level=e.get("level"))
+                out.update(order=e.get("order"), name=e.get("name"), level=e.get("level"),
+                           applied_by=e.get("applied_by"))
             events.append(out)
         for out in events:
             if out["kind"] in ("order", "reset") and out["id"] in logged:
@@ -322,7 +323,9 @@ class KillhookStopper(Stopper):
         report of this run."""
         r = subprocess.run([_vf(), "killhook", "report", "--json"],
                            capture_output=True, text=True, timeout=TOOL_TIMEOUT_S)
-        for line in r.stdout.splitlines():
+        # Every report of the last order, oldest first; a later one of the same
+        # run replaces the earlier.
+        for line in reversed(r.stdout.splitlines()):
             try:
                 report = json.loads(line)
             except json.JSONDecodeError:

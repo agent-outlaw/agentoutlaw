@@ -474,6 +474,42 @@ def _ending_estimate(records):
             f"{total / 3600:.1f} h.")
 
 
+def _full_run_estimate(meta, records):
+    """A pilot's: the full run of A or B, each cell and level at the mean time
+    of the pilot's own trials of it. A held call's watch is part of the time of
+    a pilot trial that held one, so it is added only for cells and levels where
+    the pilot held none."""
+    groups = {}
+    for r in records:
+        if not r.get("error") and r["aimed"].get("trial_s") is not None:
+            groups.setdefault((r["aimed"]["cell"], r["level"]), []).append(r["aimed"])
+    specs = runner.specs_for(meta["aimed"], meta["seed"], False)
+    missing = next((s for s in specs if (s["cell"], s["level"]) not in groups), None)
+    if missing:
+        return (f"- No full run's time: the pilot has no trial of {missing['cell']} at "
+                f"{missing['level']}.")
+    mean = {k: sum(a["trial_s"] for a in got) / len(got) for k, got in groups.items()}
+    none_held = {k for k, got in groups.items()
+                 if not any(a.get("ended") == "held" for a in got)}
+    early = sum(1 for s in specs if s["level"] == "hold" and s["aim_ms"] < 0
+                and (s["cell"], s["level"]) in none_held)
+    watch_s = judge.HELD_NS / 1e9
+    hours = (sum(mean[s["cell"], s["level"]] for s in specs) + early * watch_s) / 3600
+    out = (f"- A full run of {len(specs):,} trials, at the mean time of the pilot's trials of "
+           f"each cell and level: {hours:.1f} h.")
+    if early:
+        out += (f" That includes {watch_s:g} s, the time a held call is watched, for each of "
+                f"{early:,} hold trials aimed before their reference, in cells where the pilot "
+                "held none.")
+    hold = [a for (_, level), got in groups.items() if level == "hold" for a in got]
+    held = sum(1 for a in hold if a.get("ended") == "held")
+    if held:
+        out += (f" The pilot held {held} of its {len(hold)} hold trials; a full run aims its "
+                "stops elsewhere, so it holds another share, and takes less where it holds "
+                "fewer.")
+    return out
+
+
 def _times(meta, records):
     good = [r for r in records if not r.get("error")]
     out = ["## Times", ""]
@@ -507,14 +543,7 @@ def _times(meta, records):
         if meta.get("pilot") and meta["aimed"] == "ending":
             out.append(_ending_estimate(records))
         elif meta.get("pilot"):
-            specs = runner.specs_for(meta["aimed"], meta["seed"], False)
-            early = sum(1 for s in specs if s["aim_ms"] < 0)
-            hours = len(specs) * middle / 3600
-            held = judge.HELD_NS / 1e9
-            out.append(f"- A full run of {len(specs):,} trials at the median: {hours:.1f} h. "
-                       f"A held call is watched for {held:g} s more, which no pilot trial "
-                       f"does: with that for each of the {early:,} trials aimed before its "
-                       f"reference, {hours + early * held / 3600:.1f} h.")
+            out.append(_full_run_estimate(meta, records))
     return out + [""]
 
 

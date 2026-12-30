@@ -205,13 +205,15 @@ class Text(unittest.TestCase):
         self.assertIn("RuntimeError: no vf", text)
 
     def test_a_pilot_says_how_long_the_full_run_would_take(self):
-        text = report.render(meta(pilot=True), [rec(0, trial_s=2.0), rec(1, trial_s=4.0),
-                                                rec(2, trial_s=9.0)])
+        times = {("pending", "kill"): 2.0, ("pending", "hold"): 4.0,
+                 ("final", "kill"): 9.0, ("final", "hold"): 4.0}
+        text = report.render(meta(pilot=True), [
+            rec(n, cell=cell, level=level, aim_ms=20, trial_s=took)
+            for n, ((cell, level), took) in enumerate(times.items())])
         specs = plan.sweep(1)
-        hours = len(specs) * 4.0 / 3600
-        self.assertIn(f"{hours:.1f} h", text)
-        early = sum(1 for s in specs if s["aim_ms"] < 0)
-        self.assertIn(f"{hours + early * 2 / 3600:.1f} h", text)
+        early = sum(1 for s in specs if s["aim_ms"] < 0 and s["level"] == "hold")
+        total = sum(times[s["cell"], s["level"]] for s in specs) + early * 2
+        self.assertIn(f": {total / 3600:.1f} h.", text)
         self.assertIn("median 4.0 s", text)
         self.assertIn("longest 9.0 s", text)
 
@@ -270,6 +272,45 @@ class Dense(unittest.TestCase):
         for kind in ("sweep", "gate"):
             self.assertNotIn("## By the time achieved",
                              report.render(meta(aimed=kind), [rec(0)]))
+
+
+class Estimate(unittest.TestCase):
+    """A pilot's time for the full run: each cell and level at its own mean,
+    and the watch of a held call counted once."""
+
+    def line(self, kind, records):
+        text = report.render(meta(aimed=kind, pilot=True), records)
+        return next(x for x in text.splitlines() if x.startswith("- A full run"))
+
+    def test_what_the_pilot_held_is_not_added_again(self):
+        got = self.line("dense", [
+            rec(0, level="hold", ended="held", aim_ms=3, trial_s=5.0),
+            rec(1, level="hold", ended="held", aim_ms=3, trial_s=7.0),
+            rec(2, level="kill", ended="aborted", aim_ms=3, trial_s=2.0)])
+        # 3,000 at 6 s and 3,000 at 2 s: 6.7 h. Half the trials of each level
+        # are aimed before their reference, and nothing is added for them.
+        self.assertIn("A full run of 6,000 trials", got)
+        self.assertIn(": 6.7 h.", got)
+        self.assertNotIn("That includes", got)
+
+    def test_a_pilot_that_held_none_adds_the_watch_for_the_hold_trials_alone(self):
+        records = [rec(n, cell=cell, level=level, aim_ms=20, trial_s=4.0)
+                   for n, (cell, level) in enumerate(
+                       (c, lv) for c in ("pending", "final") for lv in ("kill", "hold"))]
+        early = sum(1 for s in plan.sweep(1) if s["aim_ms"] < 0 and s["level"] == "hold")
+        got = self.line("sweep", records)
+        self.assertIn(f": {(10080 * 4 + early * 2) / 3600:.1f} h.", got)
+        self.assertIn(f"{early:,} hold trials", got)
+
+    def test_each_cell_and_level_at_its_own_time(self):
+        records = [rec(0, level="kill", cell="pending", aim_ms=20, trial_s=1.0, ended="held"),
+                   rec(1, level="hold", cell="pending", aim_ms=20, trial_s=3.0, ended="held"),
+                   rec(2, level="kill", cell="final", aim_ms=20, trial_s=5.0, ended="held"),
+                   rec(3, level="hold", cell="final", aim_ms=20, trial_s=7.0, ended="held")]
+        seconds = {("pending", "kill"): 1.0, ("pending", "hold"): 3.0,
+                   ("final", "kill"): 5.0, ("final", "hold"): 7.0}
+        total = sum(seconds[s["cell"], s["level"]] for s in plan.sweep(1))
+        self.assertIn(f": {total / 3600:.1f} h.", self.line("sweep", records))
 
 
 class Ending(unittest.TestCase):
