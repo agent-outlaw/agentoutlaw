@@ -1,0 +1,25 @@
+{
+  "run_id": "20261229T170721Z-1cf840",
+  "copied_from": [
+    "~/agentoutlaw-sweep3/results/20261229T170721Z-1cf840"
+  ],
+  "role": "run A (sweep), cleared by selfcheck 20261229T164016Z-528242",
+  "code": {
+    "digest": "35171d5bd6c8539cda3c1a6514930922d1d2d38f1196fd9d7c5f582dc9d8ff80",
+    "commit": "68d5ae42359ad4ae7c046e4aa4bdd2017978a6a2",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "b3f10f3350af11325420920d24d783872d7909d270d54f7c1e22266772f995b8",
+    "run.json": "bc2d87c55d84020d9c96f742be8a38568e8e895eb6c505f5d0e455eef82c335e",
+    "notes.md": "b45c6950267a65a8624904bdf3f4f94e46d3328f87fd366fc4a30981c970080d",
+    "packages.json": "037b53bf9654fbe5af0d7bdc1e0c6b306d486755122d961259faf79ccdf9903c",
+    "analysis-after-run.md": "dab341921252a9f65ac9327e78739120d28e4536c0f947287c9b0d84741133cb",
+    "evidence.sha256": "f73b2c1e82bdd3c226cf8f867b3e66cb4979f3b0dfd18b5c61ddc8da544bafba",
+    "as-written/report.md": "3a93dbb3fe5103b8f6279ce4cbd802fba7d6bf7b805bb3517bbe248694095d42"
+  },
+  "evidence": {
+    "file": "evidence.tar.gz",
+    "sha256": "70b73a1d69caa034df27d5cbc749b09c8fecfc05cca78007086d24fb43878314"
+  }
+}

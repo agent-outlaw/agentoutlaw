@@ -1,0 +1,17 @@
+{
+  "run_id": "20261229T164016Z-528242",
+  "copied_from": [
+    "~/agentoutlaw-sweep3/results/20261229T164016Z-528242"
+  ],
+  "role": "selfcheck",
+  "code": {
+    "digest": "35171d5bd6c8539cda3c1a6514930922d1d2d38f1196fd9d7c5f582dc9d8ff80",
+    "commit": "68d5ae42359ad4ae7c046e4aa4bdd2017978a6a2",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "34abcb00cd3eccb42137661d85f39b52c97da12052771abf81f708ffd6115776",
+    "run.json": "b99476f758bda30d969e387f22f230b4e22e593b3b9e9e378304ed700304c25c",
+    "packages.json": "0ba2545c7706fa1f4f7deafa88acf5899e0c3c5f52b95e695aea0b262b2d8f84"
+  }
+}

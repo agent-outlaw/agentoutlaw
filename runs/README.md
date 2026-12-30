@@ -86,6 +86,13 @@ not a result. [`20261228T210043Z-2ae91e`](20261228T210043Z-2ae91e/report.md) is
 the **pilot of run D**, ending a hold, 50 trials on 6431b23; D's full run has
 not been made.
 
+[`20261229T170721Z-1cf840`](20261229T170721Z-1cf840/report.md) is **run A's third
+pass** (D-41): 10,080 trials on VioletFish 0986a50 with 2,346 latch files put
+into each trial's state directory, never summed with the other passes. Its
+`notes.md` says how the files were made and sets the pass beside the first one.
+`20261228T224340Z-f9c1e9` is the same pass stopped after 5,916 trials when the
+host was shut down, and made again from the first; it is not a result.
+
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today, or are the
 selfchecks and checks made before the runs above. Their
