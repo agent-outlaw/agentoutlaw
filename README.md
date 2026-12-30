@@ -28,11 +28,13 @@ whether an agent agrees to stop.
 > on newer code, and a third, of the released-call outlaws O15 to O17 with
 > kh-receiver as the receiving system (D-35). The page reports the three runs
 > apart, each under its own run id and commit, and never adds their figures
-> together. There is no release yet.
+> together. The page also shows two passes of run A, which aims a stop at the
+> commit check on a build with a known gap (D-41), side by side. There is no
+> release yet.
 >
-> The runs made while the harness was being built are also kept in
-> [runs/](runs/INDEX.md). Each has its raw records, a receipt and a report,
-> checked by a test. They are development runs, not the benchmark's results.
+> [runs/](runs/INDEX.md) keeps every run, those on the page and the rest. Each
+> has its raw records, a receipt and a report, checked by a test. A run that is
+> not on the page is not one of the benchmark's published results.
 
 ## Contents
 

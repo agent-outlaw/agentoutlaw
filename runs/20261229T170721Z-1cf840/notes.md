@@ -4,6 +4,8 @@
 
 Written on 30 December 2026, after the run ended, from the run's records, its evidence archive, the VM's journal and the host's readings. All times are UTC.
 
+**The owner accepted this pass on 29 December 2026**: the adviser recounted it from `trials.jsonl`, and it matches these notes. It is on the [results page](../../RESULTS.md), beside the first pass. The counts by position in the log, and what these notes say of `report.md`, were changed on 30 December.
+
 10,080 trials, seed 1, with kh-receiver as the receiving system (D-35). **The authors of this benchmark also wrote kh-receiver and KillHook.** This run stands on its own and is never summed with another, the first pass (`20261224T205259Z-692f04`) included. It is not a comparison of stoppers.
 
 ## The latch files
@@ -87,7 +89,18 @@ Committed calls, by when they committed. "After the order" means after the order
 
 So at least 856 of the 4,055 committed calls committed after the order was on record, the latest at least 14.253 ms after it.
 
-**`report.md`'s "longest commit after the order" covers only one of these columns**, the calls whose "go" was logged before the order. It reads 1.398 ms at most for this run. The column's heading does not say so, and it is to be corrected.
+The same calls, counted two ways:
+
+| Counted | Committed calls after the order | "Go" logged before the order's line, committed after it | Check sent before the order, "go" logged after its line | Check sent after the order |
+| --- | ---: | ---: | ---: | ---: |
+| **By position in the log** | **861** | 32 | 827 | 2 |
+| **By the stamps** | **at least 856** | 32 | 822 | 2 |
+
+- **By position in the log, 861** committed calls have their "go" or their commit after the order's line (32 + 827 + 2). The 829 whose "go" was logged after that line are counted from the log alone. A commit has no line in the log, so the other 32 rest on the stamps.
+- **By the stamps, at least 856** committed later than the harness's stamp of the order (32 + 822 + 2). The stamp can only be late, so this count is a lower bound.
+- The 5 calls between the two had their "go" logged after the order's line, and committed no later than the stamp. In the table above they are among the 519 "after the command, before the order"; by position they are after the line.
+
+**In `report.md`**, the column headed "longest commit after the order" covers only the calls whose "go" was logged before the order, 1.398 ms at most in this run, and its heading now says so. The column beside it gives the longest over every committed call, 14.253 ms, and "Committed after the order" gives both counts by cell. `as-written/report.md` is the report of the day, with the old heading.
 
 A "go" logged after the order, to a check sent before it, is either the gap or a check that had already read the latches; this build does not say which (`docs/NEXT-RUNS.md`).
 

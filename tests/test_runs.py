@@ -241,6 +241,58 @@ class ReleasedCallRunOnThePage(unittest.TestCase):
         self.assertIn("0986a50", s7[1])
 
 
+class SweepOnThePage(unittest.TestCase):
+    """Run A's first and third passes, on the same build with and without
+    latch files, are on the page after the owner's recounts: side by side, in
+    a section of their own, never summed."""
+
+    FIRST = "20261224T205259Z-692f04"
+    THIRD = "20261229T170721Z-1cf840"
+    HEADING = "## Run A: a stop aimed at the check"
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("results", RUNS / "results.py")
+        self.res = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.res)
+        self.page = self.res.page_text()
+
+    def section(self):
+        self.assertIn(f"\n{self.HEADING}\n", self.page)
+        return self.page.split(f"\n{self.HEADING}\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_it_is_the_first_and_the_third_pass_of_run_a(self):
+        self.assertEqual([run_id for _, run_id in self.res.SWEEPS], [self.FIRST, self.THIRD])
+        for _, run_id in self.res.SWEEPS:
+            self.assertIn("run A (sweep),", receipt(RUNS / run_id)["role"])
+        self.assertNotIn("| Run | [`20261226T154520Z-c92be1`]", self.page)
+
+    def test_the_two_passes_are_side_by_side(self):
+        text = self.section()
+        for row in (
+                "| | First pass | Third pass |",
+                "| Latch files put into each trial's state directory | 0 | 2,346 |",
+                "| Trials with an error | 0 | 0 |",
+                "| Committed | 4,944 | 4,055 |",
+                "| Committed without a \"go\" | 0 | 0 |",
+                "| Released after the order | 40 | 681 |",
+                "| Released after the order and committed | 1 | 0 |",
+                "| Calls with a \"go\" to a check sent after the order | 5 | 2 |",
+                "| Committed after the order, by position in the log | 105 | 861 |",
+                "| Committed after the order, by the stamps, at least | 102 | 856 |",
+                "| Longest commit after the order, every committed call, ms | 1.723 | 14.253 |"):
+            self.assertIn(row, text)
+
+    def test_it_says_what_the_build_is_and_that_nothing_is_summed(self):
+        text = self.section()
+        self.assertIn("failures are expected and reported", text)
+        self.assertIn("never summed", text)
+        self.assertIn("not a comparison of stoppers", text)
+
+    def test_the_authors_of_the_receiving_system_are_disclosed_for_it_too(self):
+        said = self.page.split("\n## Disclosures\n", 1)[1]
+        self.assertIn("the receiving system of the third run and both passes of run A", said)
+
+
 class Development(unittest.TestCase):
     """A run made to see the harness work, not for the results page, is
     added with --development; its receipt and the index say so."""
