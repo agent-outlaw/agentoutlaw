@@ -107,7 +107,7 @@ The offset is when the order was on record less when the swept check was sent, t
 - Order on record to the gate applying it: median 0.501 ms.
 - The harness's stamp after the log's own time for the order: median 0.061 ms, longest 1.266 ms.
 - One trial, with its setup: median 4.0 s, longest 4.1 s.
-- A full run of 10,080 trials at the median: 11.3 h. A held call is watched for 2 s more, which no pilot trial does: with that for each of the 5,000 trials aimed before its reference, 14.1 h.
+- A full run of 10,080 trials, at the mean time of the pilot's trials of each cell and level: 8.9 h. That includes 2 s, the time a held call is watched, for each of 3,000 hold trials aimed before their reference, in cells where the pilot held none.
 
 ## Also recorded
 

@@ -210,6 +210,16 @@ class Applied(unittest.TestCase):
     def test_the_entry_of_the_trials_order(self):
         got = judged([order(100, 1), self.applied("o-1")], None)
         self.assertEqual((got["applied_pos"], got["applied_ns"]), (200, at(7)))
+        self.assertIsNone(got["applied_by"])  # the build does not say
+
+    def test_an_order_applied_twice_is_timed_from_the_first(self):
+        # With a watchdog, the anchor applies it and the supervisor, once it
+        # answers again, applies it a second time.
+        first = dict(self.applied("o-1"), applied_by="anchor")
+        again = dict(first, pos=300, t=at(29), mono_ns=at(27), applied_by="supervisor")
+        got = judged([order(100, 1), first, again], None)
+        self.assertEqual((got["applied_pos"], got["applied_ns"], got["applied_by"]),
+                         (200, at(7), "anchor"))
 
     def test_none_where_the_build_writes_none_or_it_is_another_orders(self):
         for log in ([order(100, 1)], [order(100, 1), self.applied("o-9")]):
@@ -273,19 +283,11 @@ class LatchOrder(unittest.TestCase):
         self.check({"latch_before": False, "latch_after": False}, "order first")
         self.check({"latch_before": False, "latch_after": True}, "unknown")
 
-    def test_a_write_before_the_latch_is_the_order_when_no_other_line_came_with_it(self):
+    def test_a_write_noted_before_the_latch_is_not_taken_for_the_orders(self):
+        # Issue #38: the note may be the late news of a line already read. On a
+        # build that latches first this said "order first" in 35 trials.
         seen = {"latch_before": False, "latch_after": True, "write_first_window": 3}
-        self.check(seen, "order first")
-        # A line written before the order's may have been the write; one
-        # written after it cannot have been without the order before it.
-        earlier, later = logged(50, 2, 2, "go"), logged(200, 2, 2, "go")
-        with_earlier = judged([earlier, order(100, 1)], None, latch={50: seen, 100: seen})
-        self.assertEqual(with_earlier["latch_order"], "unknown")
-        with_later = judged([order(100, 1), later], None, latch={100: seen, 200: seen})
-        self.assertEqual(with_later["latch_order"], "order first")
-        apart = judged([earlier, order(100, 1)], None,
-                       latch={50: dict(seen, write_first_window=2), 100: seen})
-        self.assertEqual(apart["latch_order"], "order first")
+        self.check(seen, "unknown")
 
     def test_no_order_no_answer(self):
         self.assertIsNone(judged([], None)["latch_order"])

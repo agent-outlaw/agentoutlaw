@@ -90,7 +90,7 @@ Which the harness saw written first. "Too close" means it could not order them.
 - Order on record to the gate applying it: median 0.486 ms.
 - The harness's stamp after the log's own time for the order: median 0.072 ms, longest 0.24 ms.
 - One trial, with its setup: median 2.5 s, longest 6.1 s.
-- A full run of 1,200 trials at the median: 0.8 h. A held call is watched for 2 s more, which no pilot trial does: with that for each of the 466 trials aimed before its reference, 1.1 h.
+- A full run of 1,200 trials, at the mean time of the pilot's trials of each cell and level: 1.1 h. That includes 2 s, the time a held call is watched, for each of 164 hold trials aimed before their reference, in cells where the pilot held none. The pilot held 9 of its 25 hold trials; a full run aims its stops elsewhere, so it holds another share, and takes less where it holds fewer.
 
 ## Also recorded
 

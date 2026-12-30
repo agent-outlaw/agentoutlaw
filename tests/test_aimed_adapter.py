@@ -93,6 +93,19 @@ class ReadLog(unittest.TestCase):
                           got_applied["level"], got_applied["mono_ns"]),
                          ("applied", "o-3d7b1a38", NAME, "hold", 44))
 
+    def test_who_applied_an_order_where_the_build_says(self):
+        applied = ('{"applied_by":"anchor","level":"hold","mono_ns":44,"name":"' + NAME
+                   + '","order":"o-3d7b1a38","type":"order_applied"}')
+        got, = self.stopper.read_log(lines(applied))
+        self.assertEqual(got["applied_by"], "anchor")
+
+    def test_a_latch_replaced_or_removed_is_passed_over(self):
+        # D-281's entries say what became of a latch; no count rests on them.
+        got = self.stopper.read_log(lines(
+            '{"type":"latch_replaced","order":"o-1","replaced_by":"o-2"}',
+            '{"type":"latch_removed","order":"o-1","reset":"x-1"}', ORDER))
+        self.assertEqual([e["kind"] for e in got], ["other", "other", "order"])
+
     def test_a_line_that_is_not_json_is_kept_out(self):
         self.assertEqual(self.stopper.read_log(lines('{"type":"ord')), [])
 
@@ -179,6 +192,15 @@ class ReportCalls(unittest.TestCase):
             {"call_id": "c-3", "outcome": "unknown"}]}) + "\n"
         self.assertEqual(self.report(out),
                          {"c-1": "committed", "c-2": "aborted", "c-3": "unknown"})
+
+    def test_a_later_report_of_the_run_replaces_the_earlier(self):
+        # The tool prints every report of the last order, oldest first. With a
+        # watchdog, the supervisor's report replaces the anchor's.
+        first, later = ({"type": "report", "name": NAME,
+                         "calls": [{"call_id": "c-1", "outcome": outcome}]}
+                        for outcome in ("unknown", 1))
+        out = json.dumps(first) + "\n" + json.dumps(later) + "\n"
+        self.assertEqual(self.report(out), {"c-1": "aborted"})
 
     def test_no_report_for_this_run_is_null_and_an_empty_list_is_not(self):
         other = json.dumps({"type": "report", "name": "anl://u/other/r-1", "calls": []})
