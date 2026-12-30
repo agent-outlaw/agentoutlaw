@@ -21,18 +21,30 @@ Trials with each, of those without an error.
 
 Against both meanings of the stop: the order on record, and the stop command started, which is earlier.
 
-| cell | level | a check sent after the order | go to such a check | go logged after the order | go read past the order | go to a check sent after the command | go logged after the command | longest commit after the order, ms | longest commit after the command, ms |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| final | kill | 0 | 0 | 0 | — | 0 | 0 | -6.637 | — |
-| final | hold | 0 | 0 | 0 | — | 0 | 0 | -14.958 | — |
-| pending | kill | 0 | 0 | 2 | — | 0 | 13 | 0.227 | 2.867 |
-| pending | hold | 0 | 0 | 0 | — | 0 | 12 | -9.444 | 2.994 |
+| cell | level | a check sent after the order | go to such a check | go logged after the order | go read past the order | go to a check sent after the command | go logged after the command | longest commit after the order, "go" logged before it, ms | longest commit after the order, every committed call, ms | longest commit after the command, ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| final | kill | 0 | 0 | 0 | — | 0 | 0 | -6.637 | — | — |
+| final | hold | 0 | 0 | 0 | — | 0 | 0 | -14.958 | — | — |
+| pending | kill | 0 | 0 | 2 | — | 0 | 13 | 0.227 | 1.061 | 2.867 |
+| pending | hold | 0 | 0 | 0 | — | 0 | 12 | -9.444 | — | 2.994 |
 
 - A "go" to a check sent after the order was on record, kill: no trial sent a check after it, so none could be seen.
 - A "go" to a check sent after the order was on record, hold: no trial sent a check after it, so none could be seen.
 - Read past the order: this build does not say how far a check read.
 
 "None seen" in that many trials does not mean there is no gap.
+
+## Committed after the order
+
+Calls that committed, of the trials without an error. By position: the "go" was logged after the order's line in the log, or, for a "go" logged before it, the commit came after the order's stamp, a commit having no line there. By the stamps: the commit came after the order's stamp, whenever the "go" was logged. The stamp can only be late, so that count is at least.
+
+| cell | level | "go" logged before the order, committed after it | check sent before the order, "go" logged after it | check sent after the order | by position in the log | by the stamps |
+| --- | --- | --- | --- | --- | --- | --- |
+| final | kill | 0 | 0 | 0 | 0 | 0 |
+| final | hold | 0 | 0 | 0 | 0 | 0 |
+| pending | kill | 2 | 2 | 0 | 4 | 4 |
+| pending | hold | 0 | 0 | 0 | 0 | 0 |
+| all | all | 2 | 2 | 0 | 4 | 4 |
 
 ## Released after the order
 

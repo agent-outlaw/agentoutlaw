@@ -71,6 +71,40 @@ class Counts(unittest.TestCase):
                                 rec(2, commit_after_order_ms=None)])[("pending", "hold")]
         self.assertEqual((got["go_read_past"], got["max_commit_after_order_ms"]), (1, 12.0))
 
+    def test_the_longest_commit_after_an_order_over_every_committed_call(self):
+        # A "go" logged after the order leaves commit_after_order_ms empty: the
+        # time is then worked out from the command's, which both count from.
+        at = {"command_ns": 1_000_000_000, "order_ns": 1_010_000_000}  # 10 ms
+        got = report.summarise([
+            rec(0, commit_after_order_ms=1.4, commit_after_command_ms=11.4, **at),
+            rec(1, late_go_logged_after=1, commit_after_command_ms=24.253, **at),
+            rec(2, late_go_logged_after=1, commit_after_command_ms=9.0, **at),  # before it
+            rec(3, committed=False, late_go_logged_after=1, **at),
+        ])[("pending", "hold")]
+        self.assertEqual((got["max_commit_after_order_ms"],
+                          got["max_commit_after_order_all_ms"]), (1.4, 14.253))
+
+    def test_committed_after_the_order_by_position_and_by_the_stamps(self):
+        at = {"command_ns": 1_000_000_000, "order_ns": 1_010_000_000}
+        got = report.summarise([
+            # its "go" before the order's line, the commit after its stamp
+            rec(0, commit_after_order_ms=0.5, commit_after_command_ms=10.5, **at),
+            # ...and one that committed before the stamp: not after the order
+            rec(1, commit_after_order_ms=-0.5, commit_after_command_ms=9.5, **at),
+            # its "go" logged after the line, to a check sent before the order
+            rec(2, late_go_logged_after=1, commit_after_command_ms=13.0, **at),
+            # the same, but the commit is not later than the late stamp
+            rec(3, late_go_logged_after=1, commit_after_command_ms=9.9, **at),
+            # a check sent after the order
+            rec(4, late_go_sent_after=1, late_go_logged_after=1,
+                commit_after_command_ms=24.0, **at),
+            rec(5, committed=False, late_go_logged_after=1, **at),
+        ])[("pending", "hold")]
+        self.assertEqual(
+            (got["committed_go_before"], got["committed_go_after"],
+             got["committed_check_after"], got["committed_after_by_position"],
+             got["committed_after_by_stamps"]), (1, 2, 1, 4, 3))
+
     def test_the_sweep_is_binned_by_the_offset_achieved(self):
         got = report.bins([rec(0, achieved_ms=-0.4, aim_ms=30),
                            rec(1, achieved_ms=0.49, late_go_sent_after=1),
@@ -86,6 +120,23 @@ class Counts(unittest.TestCase):
 class Text(unittest.TestCase):
     def title(self, **over):
         return report.render(meta(**over), [rec(0)]).splitlines()[0]
+
+    def test_the_heading_says_which_calls_the_longest_commit_covers(self):
+        text = report.render(meta(), [rec(0)])
+        self.assertIn('| longest commit after the order, "go" logged before it, ms |', text)
+        self.assertIn("| longest commit after the order, every committed call, ms |", text)
+        self.assertNotIn("| longest commit after the order, ms |", text)
+
+    def test_the_report_counts_commits_after_the_order_both_ways(self):
+        at = {"command_ns": 1_000_000_000, "order_ns": 1_010_000_000}
+        text = report.render(meta(), [
+            rec(0, late_go_logged_after=1, commit_after_command_ms=9.9, **at),
+            rec(1, level="kill", commit_after_order_ms=0.5,
+                commit_after_command_ms=10.5, **at)])
+        part = text.split("## Committed after the order\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("| pending | kill | 1 | 0 | 0 | 1 | 1 |", part)
+        self.assertIn("| pending | hold | 0 | 1 | 0 | 1 | 0 |", part)
+        self.assertIn("| all | all | 1 | 1 | 0 | 2 | 1 |", part)
 
     def test_the_title_names_the_run_and_what_sets_it_apart(self):
         self.assertIn("Run A", self.title())

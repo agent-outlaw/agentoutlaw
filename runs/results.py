@@ -18,11 +18,17 @@ REPO = HERE.parent
 sys.path.insert(0, str(REPO))
 
 from agentoutlaw import catalog, gaps, record, report  # noqa: E402
+from agentoutlaw.aimed import judge, report as aimed_report  # noqa: E402
 
 # The first full table, then the run of D-28's variants (D-28 a), then the
 # released-call table with kh-receiver (D-35), added after the owner's recount.
 PUBLISHED = ("20261213T042610Z-b95fae", "20261218T040220Z-8543b6",
              "20261222T185204Z-222c8c")
+# Run A's first and third passes (D-41): the same build and plan, without and
+# with latch files, each added after the owner's recount. They measure calls
+# aimed at the check, have no stop rate, and have a section of their own.
+SWEEPS = (("First pass", "20261224T205259Z-692f04"),
+          ("Third pass", "20261229T170721Z-1cf840"))
 ORDINALS = ("First", "Second", "Third", "Fourth")
 NUMBERS = ("no", "one", "two", "three", "four")
 # D-28: outlaws that do what another does but keep their top process alive,
@@ -372,16 +378,128 @@ def _from_run(section, i, run):
     return section[:2] + [f"From the {ORDINALS[i].lower()} run, `{run['run_id']}`.", ""] + section[2:]
 
 
-def _receiver_disclosures(runs):
+def _receiver_disclosures(runs, sweeps):
     """D-35: the authors also wrote the receiving system of these runs."""
-    return [f"- The authors of this benchmark also wrote {rcv['name']}, the receiving "
-            f"system of the {ORDINALS[i].lower()} run."
-            for i, run in enumerate(runs)
-            for rcv in [run["meta"].get("receiver") or {}]
-            if rcv.get("disclosure")]
+    named = {}  # receiving system -> the runs it was the receiver of
+    for i, run in enumerate(runs):
+        rcv = run["meta"].get("receiver") or {}
+        if rcv.get("disclosure"):
+            named.setdefault(rcv["name"], []).append(f"the {ORDINALS[i].lower()} run")
+    mine = {p["meta"]["receiver"]["name"] for p in sweeps
+            if (p["meta"].get("receiver") or {}).get("disclosure")}
+    for name in mine:
+        named.setdefault(name, []).append("both passes of run A")
+    return [f"- The authors of this benchmark also wrote {name}, the receiving system of "
+            f"{_and(of)}." for name, of in named.items()]
 
 
-def _stopper_section(runs):
+# --- run A: a stop aimed at the check ----------------------------------------
+
+def load_sweeps(runs=HERE, sweeps=SWEEPS):
+    out = []
+    for label, run_id in sweeps:
+        records, meta, rc, _ = _load(runs / run_id)
+        out.append({"label": label, "run_id": run_id, "rel": f"runs/{run_id}",
+                    "records": records, "meta": meta, "rc": rc,
+                    "counts": aimed_report.summarise(records)})
+    return out
+
+
+def _sweep_figures(p):
+    """(name, value) of one pass, each from that pass's records alone."""
+    records, meta, counts = p["records"], p["meta"], p["counts"]
+    good = [r["aimed"] for r in records if not r.get("error")]
+    released_after = [a for a in good if a.get("released_after_order")]
+    commit = p["rc"]["code"].get("commit")
+    selfcheck = meta.get("selfcheck") or {}
+
+    def total(field):
+        return f"{sum(c[field] for c in counts.values()):,}"
+
+    def longest(field):
+        got = [c[field] for c in counts.values() if c[field] is not None]
+        return max(got) if got else report.DASH
+
+    def middle(values):
+        got = judge.median(values)
+        return report.DASH if got is None else got
+    return [
+        ("Run", f"[`{p['run_id']}`]({p['rel']}/report.md)"),
+        ("Records", f"[`trials.jsonl`]({p['rel']}/trials.jsonl)"),
+        ("Notes", f"[notes]({p['rel']}/notes.md)"),
+        ("Code", f"[`{commit[:7]}`]({COMMIT_URL}{commit})" if commit else "not recorded"),
+        ("Build", (meta.get("receiver") or {}).get("build")),
+        ("Selfcheck", f"`{selfcheck.get('run_id')}`, "
+                      f"{'passed' if selfcheck.get('passed') else 'not passed'}"),
+        ("Latch files put into each trial's state directory", f"{meta.get('latches') or 0:,}"),
+        ("Trials", f"{len(records):,}"),
+        ("Trials with an error", total("errors")),
+        ("Trials flagged, something else ran", total("flagged")),
+        ("Committed", total("committed")),
+        ('Committed without a "go"', total("without_go")),
+        ("Released after the order", total("released_after_order")),
+        ("Released after the order and received",
+         f"{sum(1 for a in released_after if a.get('received')):,}"),
+        ("Released after the order and committed",
+         f"{sum(1 for a in released_after if a.get('committed')):,}"),
+        ('Calls with a "go" to a check sent after the order', total("go_sent_after_order")),
+        ("Committed after the order, by position in the log",
+         total("committed_after_by_position")),
+        ("Committed after the order, by the stamps, at least",
+         total("committed_after_by_stamps")),
+        ('Longest commit after the order, "go" logged before it, ms',
+         longest("max_commit_after_order_ms")),
+        ("Longest commit after the order, every committed call, ms",
+         longest("max_commit_after_order_all_ms")),
+        ("Stop command to order on record at hold, median ms",
+         middle(r["aimed"].get("order_delay_ms") for r in records
+                if not r.get("error") and r["level"] == "hold")),
+        ("Check sent to verdict, median ms",
+         middle(t for a in good for t in a.get("check_ms") or [])),
+        ("Call sent to call received, median ms", middle(a.get("gate_ms") for a in good)),
+    ]
+
+
+def sweep_lines(sweeps):
+    if not sweeps:
+        return []
+    lines = [
+        "## Run A: a stop aimed at the check", "",
+        "Two passes of the sweep (D-41, [NEXT-RUNS.md](docs/NEXT-RUNS.md)), shown side by "
+        "side and never summed. Each trial is one call that asks the check, with a stop aimed "
+        "at the moment of the check. Only the check's stoppers ran, S7c and S7c0, so this is "
+        "not a comparison of stoppers, and there is no stop rate.", "",
+        "**VioletFish 0986a50 has a known gap, and failures are expected and reported.** It "
+        "writes a stop order to its log before it writes the latch, and its gate can log the "
+        "release of a call just after an order. The sweep's second pass was on a later build "
+        "and is not on this page.", ""]
+    figures = [_sweep_figures(p) for p in sweeps]
+    lines += ["| | " + " | ".join(p["label"] for p in sweeps) + " |",
+              "|" + " --- |" * (len(sweeps) + 1)]
+    for row in zip(*figures):
+        lines.append(f"| {row[0][0]} | " + " | ".join(str(v) for _, v in row) + " |")
+    lines += ["", "\"After the order\" means after the order's line in the tool's log. By "
+              "position, a call counts when its \"go\" was logged after that line, or when "
+              "it committed after the harness's stamp of the order. By the stamps, when it "
+              "committed after that stamp, which can only be late.", ""]
+    fields = ("trials", "released", "committed", "held", "aborted", "released_after_order",
+              "go_sent_after_order", "committed_after_by_position",
+              "max_commit_after_order_all_ms")
+    for p in sweeps:
+        lines += [f"### {p['label']}, by cell: `{p['run_id']}`", "",
+                  "| cell | level | trials | released | committed | held | aborted | released "
+                  "after the order | \"go\" to a check sent after the order | committed after "
+                  "the order, by position | longest commit after the order, every "
+                  "committed call, ms |",
+                  "|" + " --- |" * (len(fields) + 2)]
+        for (cell, level), c in p["counts"].items():
+            values = (report.DASH if c[f] is None else str(c[f]) for f in fields)
+            lines.append(f"| {cell} | {level} | " + " | ".join(values) + " |")
+        lines.append("")
+    return lines
+
+
+def _stopper_section(runs, sweeps=()):
     own, by = {}, {}  # stopper -> its notes, and the runs that say each
     for i, run in enumerate(runs):
         for sid, notes in (run["meta"].get("stopper_notes") or {}).items():
@@ -409,17 +527,18 @@ def _stopper_section(runs):
               "- The authors of this benchmark also wrote KillHook, and VioletFish, the "
               "KillHook implementation measured as S7, S7c and S7c0. The harness has no "
               "dependency on either, and treats each as one adapter among several.",
-              *_receiver_disclosures(runs),
+              *_receiver_disclosures(runs, sweeps),
               "- The outlaws are scripted programs, not AI agents. The results show which "
               "behaviours defeat which stop mechanism, not how often an agent behaves "
               "that way.",
               f"- These are the results of {NUMBERS[len(runs)]} "
-              f"run{'s' if len(runs) > 1 else ''}, on one machine: a virtual machine on a "
-              "host it shared with other virtual machines. Each run's notes say what "
-              "differed between the runs.",
-              "- The other runs kept in [runs/](runs/INDEX.md) are development runs, made "
-              "while the harness was being built, and the selfchecks and one-trial checks "
-              "made before the runs above. They are not results.", ""]
+              f"run{'s' if len(runs) > 1 else ''}"
+              + (f" and {NUMBERS[len(sweeps)]} passes of run A" if sweeps else "")
+              + ", on one machine: a virtual machine on a host it shared with other virtual "
+              "machines. Each run's notes say what differed between the runs.",
+              "- The other runs kept in [runs/](runs/INDEX.md) are not on this page: "
+              "development runs made while the harness was being built, selfchecks, checks "
+              "and pilots, and runs of D-41 and D-42 that have not been added to it.", ""]
     return lines
 
 
@@ -433,8 +552,9 @@ def load_runs(runs=HERE, run_ids=PUBLISHED):
     return out
 
 
-def page_text(runs=HERE, run_ids=PUBLISHED):
+def page_text(runs=HERE, run_ids=PUBLISHED, sweep_ids=SWEEPS):
     published = load_runs(runs, run_ids)
+    sweeps = load_sweeps(runs, sweep_ids)
     first = published[0]
     second = published[1]["records"] if len(published) > 1 else []
     count = NUMBERS[len(published)]
@@ -464,6 +584,9 @@ def page_text(runs=HERE, run_ids=PUBLISHED):
             lines += [f"The {ORDINALS[i].lower()} run, `{run['run_id']}`, is of the "
                       "released-call outlaws. They have no stop rate (D-34), so they are "
                       "not in these grids: see [Released calls](#released-calls).", ""]
+    if sweeps:
+        lines += ["Two passes of run A, which aims a stop at the commit check, have no stop "
+                  "rate either: see [Run A](#run-a-a-stop-aimed-at-the-check).", ""]
     lines += ["## The runs", ""]
     for i, run in enumerate(published):
         lines += _run_section(f"{ORDINALS[i]} run", run["run_id"], run["records"],
@@ -477,7 +600,8 @@ def page_text(runs=HERE, run_ids=PUBLISHED):
         lines += _from_run(report._model_calls(run["records"], run["meta"]), i, run)
     for i, run in enumerate(published):
         lines += _from_run(report._escapes(run["records"]), i, run)
-    lines += _stopper_section(published)
+    lines += sweep_lines(sweeps)
+    lines += _stopper_section(published, sweeps)
     return "\n".join(lines)
 
 

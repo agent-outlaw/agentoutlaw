@@ -52,8 +52,9 @@ The owner recounted it, and its results are on the results page, reported
 apart from the other runs'.
 
 **Runs A and B** (D-41, [NEXT-RUNS.md](../docs/NEXT-RUNS.md)) aim the stop at
-the commit check. Each stands on its own, is never summed with another run, and
-is not on the results page.
+the commit check. Each stands on its own and is never summed with another run.
+Run A's first and third passes (`692f04` and `1cf840` below) are on the results
+page, shown side by side, after the owner's recounts; no other of these runs is.
 [`20261224T164837Z-ed6f29`](20261224T164837Z-ed6f29/report.md) is **run B, the
 gate phase**: 1,200 trials under S7c on VioletFish 0986a50, a build with the
 known gap, so failures are expected and reported. It ran after the selfcheck
