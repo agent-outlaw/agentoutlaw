@@ -348,6 +348,31 @@ From reading the code; none of it is observed.
 - The check service answers one check at a time (seen in the table run under
   O17). Nothing here changes that.
 
+## Milestones
+
+Big runs are made at milestones, not for every small fix (the owner, 29 December
+2026). A milestone's results are analyzed, and what they show is fixed, before the
+next one.
+
+**Milestone 1 is one pinned commit of VioletFish `main`**, made after all three of
+these are merged there with **every CI job green, macOS included** (the owner, 29
+December 2026):
+
+- #123 (VioletFish #62);
+- #124 (D-281, D-283, D-284);
+- the watchdog, X7.
+
+Every run of the milestone uses that one commit. **If X7 is not merged when the
+other two are, say so and ask the owner: the commit is not pinned without it on
+the harness side's own word.** On 30 December #123 and #124 are merged and X7 is
+not.
+
+Asked of VioletFish besides, and not part of the definition above: the time each
+latch was written, as an audit entry or a member with D-261's time and position,
+so that a "go" logged after an order can be told apart from a check that had
+already read the latches, and the order's time need not come from the harness's
+stamp.
+
 ## Time
 
 Trial counts are fixed above; how long they take is partly unmeasured. The table
