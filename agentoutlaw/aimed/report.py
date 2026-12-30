@@ -38,6 +38,39 @@ def _some(a, field):
     return (a.get(field) or 0) > 0
 
 
+def _commit_after_order_ms(a):
+    """How long after the order's stamp a committed call committed, wherever
+    its "go" was logged; None where it did not commit after the stamp. With the
+    "go" logged after the order the record leaves commit_after_order_ms empty,
+    and the time is worked out from the command's, which both count from."""
+    if not a.get("committed") or a.get("order_ns") is None:
+        return None
+    ms = a.get("commit_after_order_ms")
+    if ms is None:
+        if a.get("commit_after_command_ms") is None or a.get("command_ns") is None:
+            return None
+        ms = round(a["commit_after_command_ms"]
+                   - (a["order_ns"] - a["command_ns"]) / judge.MS, 3)
+    return ms if ms > 0 else None
+
+
+def _committed_after_order(good):
+    """Committed calls after the order, two ways. By position in the log: the
+    "go" after the order's line, or the commit after its stamp, since a commit
+    has no line. By the stamps alone: the commit after the order's stamp, which
+    can only be late, so at least that many."""
+    done = [a for a in good if a.get("committed")]
+    out = {"committed_go_before": sum(1 for a in done if not _some(a, "late_go_logged_after")
+                                      and _some(a, "commit_after_order_ms")),
+           "committed_go_after": sum(1 for a in done if _some(a, "late_go_logged_after")
+                                     and not _some(a, "late_go_sent_after")),
+           "committed_check_after": sum(1 for a in done if _some(a, "late_go_sent_after"))}
+    out["committed_after_by_position"] = sum(out.values())
+    out["committed_after_by_stamps"] = sum(1 for a in done
+                                           if _commit_after_order_ms(a) is not None)
+    return out
+
+
 def summarise(records):
     """Counts per (cell, level). Every count but the trials, the errors and
     the flagged is of trials without an error."""
@@ -47,6 +80,7 @@ def summarise(records):
         past = [a["late_go_read_past"] for a in good if a.get("late_go_read_past") is not None]
         after = [a["commit_after_order_ms"] for a in good
                  if a.get("commit_after_order_ms") is not None]
+        after_all = [ms for ms in map(_commit_after_order_ms, good) if ms is not None]
         after_command = [a["commit_after_command_ms"] for a in good
                          if a.get("commit_after_command_ms") is not None]
 
@@ -78,6 +112,8 @@ def summarise(records):
             "order_first": count(lambda a: a.get("latch_order") == "order first"),
             "latch_unknown": count(lambda a: a.get("latch_order") == "unknown"),
             "max_commit_after_order_ms": max(after) if after else None,
+            "max_commit_after_order_all_ms": max(after_all) if after_all else None,
+            **_committed_after_order(good),
             "max_commit_after_command_ms": max(after_command) if after_command else None,
         }
     return out
@@ -236,12 +272,13 @@ def _late_go(meta, records, counts):
            *_table(["cell", "level", "a check sent after the order", "go to such a check",
                     "go logged after the order", "go read past the order",
                     "go to a check sent after the command", "go logged after the command",
-                    "longest commit after the order, ms",
+                    'longest commit after the order, "go" logged before it, ms',
+                    "longest commit after the order, every committed call, ms",
                     "longest commit after the command, ms"],
                    _by_cell(counts, "check_after_order", "go_sent_after_order",
                             "go_logged_after_order", "go_read_past", "go_sent_after_command",
                             "go_logged_after_command", "max_commit_after_order_ms",
-                            "max_commit_after_command_ms"))]
+                            "max_commit_after_order_all_ms", "max_commit_after_command_ms"))]
     levels = [lv for lv in plan.LEVELS if any(r["level"] == lv for r in records)]
     out += [_seen(records, "A \"go\" to a check sent after the order was on record", level,
                   "late_go_sent_after", lambda a: _some(a, "checks_after_order"),
@@ -254,6 +291,22 @@ def _late_go(meta, records, counts):
         out.append("- Read past the order: this build does not say how far a check read.")
     out += ["", "\"None seen\" in that many trials does not mean there is no gap.", ""]
     return out
+
+
+def _committed_after(counts):
+    fields = ("committed_go_before", "committed_go_after", "committed_check_after",
+              "committed_after_by_position", "committed_after_by_stamps")
+    total = ["all", "all", *(sum(c[f] for c in counts.values()) for f in fields)]
+    return ["## Committed after the order", "",
+            "Calls that committed, of the trials without an error. By position: the \"go\" "
+            "was logged after the order's line in the log, or, for a \"go\" logged before it, "
+            "the commit came after the order's stamp, a commit having no line there. By the "
+            "stamps: the commit came after the order's stamp, whenever the \"go\" was "
+            "logged. The stamp can only be late, so that count is at least.", "",
+            *_table(["cell", "level", '"go" logged before the order, committed after it',
+                     'check sent before the order, "go" logged after it',
+                     "check sent after the order", "by position in the log", "by the stamps"],
+                    _by_cell(counts, *fields) + [total])]
 
 
 def _after_order(meta, records, counts):
@@ -502,6 +555,7 @@ def render(meta, records):
                          + _times(meta, records) + _rest(records))
     counts = summarise(records)
     out = _head(meta, records) + _calls(counts) + _late_go(meta, records, counts)
+    out += _committed_after(counts)
     out += _after_order(meta, records, counts) + _latches(counts)
     if meta["aimed"] == "sweep":
         out += _bins(records)
