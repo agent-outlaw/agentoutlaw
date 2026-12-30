@@ -75,9 +75,20 @@ the fixed build**, VioletFish 6431b23, from the same harness commit and plan,
 aimed with the delays of its pilot, `20261226T154227Z-63f2c4`. Its `notes.md`
 compares it with the sweep on 0986a50.
 
+[`20261227T224222Z-eb777d`](20261227T224222Z-eb777d/report.md) and
+[`20261228T144300Z-9bfda7`](20261228T144300Z-9bfda7/report.md) are **run B,
+dense** (D-42): 6,000 trials each with the order close to the send, on
+VioletFish 0986a50 and on 6431b23, from the same harness commit and plan, each
+after its own selfcheck and pilot. Each `notes.md` records the host during the
+pass and compares the two builds. `20261228T043645Z-d9339c` is a dense pass on
+6431b23 that was stopped after 697 trials and made again from the first; it is
+not a result. [`20261228T210043Z-2ae91e`](20261228T210043Z-2ae91e/report.md) is
+the **pilot of run D**, ending a hold, 50 trials on 6431b23; D's full run has
+not been made.
+
 **The other runs are development runs.** They were made while the harness was
 being built, mostly with code older than the code on `main` today, or are the
-selfchecks and checks made before the three runs above. Their
+selfchecks and checks made before the runs above. Their
 numbers show how the harness behaved at that point in its development. They
 are not the benchmark's results.
 

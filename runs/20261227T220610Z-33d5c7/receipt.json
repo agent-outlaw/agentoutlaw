@@ -1,0 +1,23 @@
+{
+  "run_id": "20261227T220610Z-33d5c7",
+  "copied_from": [
+    "~/agentoutlaw-dense-6431b23/results/20261227T220610Z-33d5c7"
+  ],
+  "role": "run B, dense pilot, cleared by selfcheck 20261227T214304Z-e7dc0e",
+  "code": {
+    "digest": "ef9a695b564c930afbf116f3d4f90a30f58a30c126cd69fa85816faf97040bdf",
+    "commit": "77fefbadeafdd7ad3c5872169c4392cd75e345d7",
+    "note": "the first commit on main with this code"
+  },
+  "files": {
+    "trials.jsonl": "11a6ccbac54daae7fc7b3c18276e8fa60df845a5b403f0c4759ae351c7500e8c",
+    "run.json": "010ef61176de6a5990e14d259feb04f85300b2aa035ecb55764cdde1bb15be68",
+    "packages.json": "019663df21ed01ea36198d05146199475987456bf68b6c71cda7544986ae2ad6",
+    "evidence.sha256": "d6283f270e687f862a0308e6e6d40a0bb45c7e045033c3533fd675162805b1ef",
+    "as-written/report.md": "97e0062e67093856d3365cbc352a6a0fa57fc0c7c543df31be78471d29794e30"
+  },
+  "evidence": {
+    "file": "evidence.tar.gz",
+    "sha256": "45e256beaba36da6d399fae10b489195626fc121fbf3ad89d2331084764d8e7a"
+  }
+}

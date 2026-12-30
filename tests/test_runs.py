@@ -345,6 +345,16 @@ class AimedRuns(unittest.TestCase):
                 index = (kept.parent / "INDEX.md").read_text(encoding="utf-8")
                 self.assertIn(f"| {role} | 1 | 0 | 0 |", index)
 
+    def test_the_dense_run_and_run_d_have_their_own_names(self):
+        rc = receipts()
+        gate = {"run_id": self.SELFCHECK}
+        for kind, name in (("dense", "run B, dense"), ("ending", "run D (ending a hold)")):
+            for pilot, suffix in ((False, ""), (True, " pilot")):
+                with self.subTest(kind=kind, pilot=pilot):
+                    meta = aimed_meta(run_id=self.RUN, aimed=kind, pilot=pilot, selfcheck=gate)
+                    self.assertEqual(rc.role(meta, set()),
+                                     f"{name}{suffix}, cleared by selfcheck {self.SELFCHECK}")
+
 
 class Verify(unittest.TestCase):
     """`receipts.py verify <results-root>`: whether every run a working copy
